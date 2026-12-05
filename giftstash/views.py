@@ -352,7 +352,8 @@ def boxes():
     if season != "all":
         where, params = " WHERE b.season = ?", [int(season)]
     rows = get_db().execute(BOX_SELECT + where + " GROUP BY b.id ORDER BY b.code", params).fetchall()
-    return render_template("boxes.html", boxes=rows, season=season, **lookups())
+    # lookups() also has a "boxes" key (for the gift form); this page's own list wins.
+    return render_template("boxes.html", **{**lookups(), "boxes": rows, "season": season})
 
 
 @bp.route("/boxes/new", methods=["POST"])

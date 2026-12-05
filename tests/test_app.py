@@ -80,6 +80,19 @@ def test_every_page_needs_login(app, client, path):
     assert "/login" in r.headers["Location"]
 
 
+SIGNED_IN_PAGES = ["/", "/gifts", "/gifts/new", "/boxes", "/boxes?season=all", "/labels", "/people", "/settings",
+                   "/export/gifts.csv"]
+
+
+@pytest.mark.parametrize("with_box", [False, True])
+@pytest.mark.parametrize("path", SIGNED_IN_PAGES)
+def test_every_page_renders_signed_in(authed, path, with_box):
+    if with_box:
+        authed.post("/boxes/new", data={"csrf_token": tok(authed)})
+    r = authed.get(path)
+    assert r.status_code == 200, path
+
+
 def test_scan_then_login_lands_on_box(app, client):
     setup_owner(app, client)
     t = tok(client)
