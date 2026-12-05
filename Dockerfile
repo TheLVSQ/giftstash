@@ -21,4 +21,6 @@ HEALTHCHECK --interval=60s --timeout=5s \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4)"
 
 # One worker on purpose: SQLite + the in-memory login throttle. Threads handle concurrency.
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "1", "--threads", "4", "--access-logfile", "-", "wsgi:app"]
+# --no-control-socket: gunicorn 27+ otherwise tries to create $HOME/.gunicorn, which fails
+# when compose runs the container as another uid (HOME is then /). The app doesn't use it.
+CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "1", "--threads", "4", "--no-control-socket", "--access-logfile", "-", "wsgi:app"]
