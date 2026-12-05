@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "_macros.html" import options with context %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Boxes</h1>
+    <div class="muted">Plain shipping boxes with a QR label. Scan one to see what's inside.</div>
+  </div>
+  <a class="btn secondary" href="{{ url_for('labels.index') }}">🖨 Print labels</a>
+</div>
+
+<form method="post" action="{{ url_for('views.box_new') }}" class="card filters">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div><label>Where it lives</label><select name="location_id">{{ options(locations, None, "Choose…") }}</select></div>
+  <div class="q"><label>Private note (optional, never printed)</label><input type="text" name="description" placeholder="Big Amazon box, top shelf"></div>
+  <div style="flex: 0 0 auto"><button type="submit">+ New empty box</button></div>
+</form>
+
+<div class="card table-wrap">
+{% if boxes %}
+<table>
+  <thead><tr><th>Box</th><th>Location</th><th>Note</th><th>For</th><th class="num">Gifts</th><th class="num">Value</th><th>Label</th></tr></thead>
+  <tbody>
+  {% for b in boxes %}
+  <tr>
+    <td><a class="code" href="{{ url_for('views.box_detail', box_id=b.id) }}">{{ b.code }}</a></td>
+    <td>{{ b.location or '—' }}</td>
+    <td class="small">{{ b.description or '' }}</td>
+    <td class="small">{{ (b.recipients or '').replace(',', ', ') }}</td>
+    <td class="num">{{ b.gift_count }}</td>
+    <td class="num">{{ money(b.total_cents) }}</td>
+    <td>{% if b.label_printed_at %}<span class="chip status-given">Printed</span>{% else %}
+      <a class="btn small secondary" href="{{ url_for('labels.print_labels', box=b.id) }}">Print</a>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No boxes yet. Create one above, or choose “New box” when you add a gift.</p>
+{% endif %}
+</div>
+{% endblock %}

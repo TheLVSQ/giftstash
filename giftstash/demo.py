@@ -1,0 +1,71 @@
+"""`flask --app wsgi demo-data`: fill an empty install with made-up sample gifts."""
+import random
+from datetime import date, timedelta
+from pathlib import Path
+
+import click
+from flask import current_app
+
+from werkzeug.security import generate_password_hash
+
+from .db import create_box, get_db, get_settings, now_iso
+
+# Only used with --with-demo-login, for trying the app out. Never on a real install.
+DEMO_USER = "demo"
+DEMO_PASSWORD = "demo-password-123"
+
+PEOPLE = [("Ava", "Kid", 25000, "#c0392b"), ("Ben", "Kid", 25000, "#2f6db5"), ("Cora", "Kid", 25000, "#7b4fb3"),
+          ("Grandma June", "Grandparent", 8000, "#b7791f"), ("Mom & Dad", None, None, "#1e6b45"),
+          ("Santa", None, None, "#6b7280")]
+GIFTS = [
+    ("Telescope", "Ava", "Mom & Dad", "Big gift", 12999, "Target"),
+    ("Art set", "Ava", "Ben", "Medium gift", 2499, "Amazon"),
+    ("Fuzzy socks", "Ava", "Santa", "Stocking stuffer", 799, "Target"),
+    ("Lip balm trio", "Ava", "Santa", "Stocking stuffer", 599, "Walmart"),
+    ("Bike helmet", "Ben", "Mom & Dad", "Big gift", 5999, "REI"),
+    ("Card game", "Ben", "Cora", "Small gift", 1499, "Amazon"),
+    ("Yo-yo", "Ben", "Santa", "Stocking stuffer", 499, "Amazon"),
+    ("Science kit", "Ben", "Santa", "Medium gift", 3499, "Amazon"),
+    ("Dollhouse", "Cora", "Mom & Dad", "Big gift", 8999, "Costco"),
+    ("Puzzle", "Cora", "Ava", "Small gift", 1299, "Target"),
+    ("Stickers", "Cora", "Santa", "Stocking stuffer", 399, "Etsy"),
+    ("Cookbook", "Grandma June", "Mom & Dad", "Medium gift", 2899, "Local shop"),
+]
+
+
+@click.command("demo-data")
+@click.option("--with-demo-login", is_flag=True,
+              help=f"Also create the owner account {DEMO_USER!r} / {DEMO_PASSWORD!r} if none exists.")
+def demo_data(with_demo_login):
+    db = get_db()
+    if with_demo_login and not db.execute("SELECT 1 FROM owner").fetchone():
+        db.execute("INSERT INTO owner(id, username, password_hash, created_at) VALUES (1, ?, ?, ?)",
+                   (DEMO_USER, generate_password_hash(DEMO_PASSWORD), now_iso()))
+        db.commit()
+        (Path(current_app.config["DATA_DIR"]) / "setup-code.txt").unlink(missing_ok=True)
+        click.echo(f"Created demo login {DEMO_USER} / {DEMO_PASSWORD}. Change it in Settings if you keep this data.")
+    if db.execute("SELECT COUNT(*) FROM gifts").fetchone()[0]:
+        raise click.ClickException("There are already gifts here; demo data is only for an empty install.")
+    season = int(get_settings()["season"])
+    for name, rel, budget, color in PEOPLE:
+        db.execute("INSERT OR IGNORE INTO people(name, relation, budget_cents, color) VALUES (?, ?, ?, ?)",
+                   (name, rel, budget, color))
+    db.commit()
+    people = {r["name"]: r["id"] for r in db.execute("SELECT id, name FROM people")}
+    sizes = {r["name"]: r["id"] for r in db.execute("SELECT id, name FROM size_categories")}
+    locs = [r["id"] for r in db.execute("SELECT id FROM locations")]
+    boxes = [create_box(season, location_id=random.choice(locs)) for _ in range(4)]
+    statuses = ["ordered", "arrived", "arrived", "wrapped"]
+    for i, (title, to, frm, size, cents, store) in enumerate(GIFTS):
+        bought = date(season, 11, 15) + timedelta(days=random.randint(0, 25))
+        stamp = now_iso()
+        db.execute(
+            """INSERT INTO gifts(season, title, recipient_id, giver_id, status, size_id, store, purchased_on,
+               price_cents, box_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (season, title, people[to], people[frm], statuses[i % 4], sizes.get(size), store,
+             bought.isoformat(), cents, boxes[i % len(boxes)], stamp, stamp),
+        )
+    db.execute("INSERT INTO gifts(season, title, recipient_id, status, price_cents, created_at, updated_at) "
+               "VALUES (?, 'Roller skates', ?, 'idea', 4999, ?, ?)", (season, people["Cora"], now_iso(), now_iso()))
+    db.commit()
+    click.echo(f"Added {len(GIFTS) + 1} sample gifts in {len(boxes)} boxes to {current_app.config['DATABASE']}")

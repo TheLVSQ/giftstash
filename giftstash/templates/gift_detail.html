@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_chip with context %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="muted small"><a href="{{ url_for('views.gifts') }}">← Gifts</a></div>
+    <h1>{{ gift.title }}</h1>
+    <div>{{ status_chip(gift.status) }} <span class="muted">for</span> <strong>{{ gift.recipient or '—' }}</strong>
+      <span class="muted">from</span> <strong>{{ gift.giver or '—' }}</strong></div>
+  </div>
+  <div class="actions">
+    <a class="btn" href="{{ url_for('views.gift_edit', gift_id=gift.id) }}">Edit</a>
+    <form method="post" action="{{ url_for('views.gift_delete', gift_id=gift.id) }}" data-confirm="Delete this gift and its receipts?" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="danger" type="submit">Delete</button>
+    </form>
+  </div>
+</div>
+
+<div class="grid two">
+  <div class="card">
+    <dl class="kv">
+      <dt>Cost</dt><dd>{{ money(gift.price_cents) or '—' }}</dd>
+      <dt>Size</dt><dd>{{ gift.size or '—' }}</dd>
+      <dt>Bought at</dt><dd>{{ gift.store or '—' }}</dd>
+      <dt>Bought on</dt><dd>{{ gift.purchased_on or '—' }}</dd>
+      <dt>Order #</dt><dd>{{ gift.order_number or '—' }}</dd>
+      <dt>Box</dt><dd>{% if gift.box_code %}<a class="code" href="{{ url_for('views.box_detail', box_id=gift.box_id) }}">{{ gift.box_code }}</a>{% else %}—{% endif %}</dd>
+      <dt>Stored</dt><dd>{{ gift.location or '—' }}</dd>
+      <dt>Return by</dt><dd>{{ gift.return_by or '—' }}</dd>
+      <dt>Tracking #</dt><dd>{{ gift.tracking_number or '—' }}</dd>
+      <dt>Link</dt><dd>{% if gift.product_url %}<a href="{{ gift.product_url }}" target="_blank" rel="noopener noreferrer">{{ gift.product_url|truncate(48, True) }}</a>{% else %}—{% endif %}</dd>
+      <dt>Notes</dt><dd style="white-space: pre-wrap">{{ gift.notes or '—' }}</dd>
+    </dl>
+    <h3>Move it along</h3>
+    <div class="actions" style="margin-top: 0">
+      {% for k, v in STATUSES %}{% if k != gift.status %}
+      <form method="post" action="{{ url_for('views.gift_status', gift_id=gift.id) }}" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="status" value="{{ k }}">
+        <button class="secondary small" type="submit">{{ v }}</button>
+      </form>{% endif %}{% endfor %}
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Receipts</h2>
+    {% if receipts %}
+    <ul class="receipt-list">
+      {% for r in receipts %}
+      <li>
+        <span><a href="{{ url_for('views.receipt_file', receipt_id=r.id) }}" target="_blank" rel="noopener">{{ r.original_name }}</a>
+          <span class="small muted">{{ (r.size_bytes / 1024)|round|int }} KB</span></span>
+        <form method="post" action="{{ url_for('views.receipt_delete', receipt_id=r.id) }}" data-confirm="Remove this receipt?" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="link small" type="submit">Remove</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+    {% for r in receipts if r.stored_name.rsplit('.', 1)[-1] in ['png', 'jpg', 'jpeg', 'webp', 'gif'] %}
+    <img class="receipt-thumb" src="{{ url_for('views.receipt_file', receipt_id=r.id) }}" alt="Receipt: {{ r.original_name }}">
+    {% endfor %}
+    {% else %}<p class="muted">No receipt yet.</p>{% endif %}
+    <form method="post" enctype="multipart/form-data" action="{{ url_for('views.receipt_upload', gift_id=gift.id) }}" style="margin-top: 1rem">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label for="receipts">Add a receipt (photo or PDF)</label>
+      <input id="receipts" type="file" name="receipts" multiple accept="image/*,application/pdf,.heic" required>
+      <div class="actions"><button type="submit" class="secondary">Upload</button></div>
+    </form>
+  </div>
+</div>
+{% endblock %}

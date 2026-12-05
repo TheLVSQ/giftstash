@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head"><h1>Settings</h1></div>
+
+<div class="grid two">
+<form method="post" class="card" id="general">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="section" value="general">
+  <h2>General</h2>
+  <div class="form-grid">
+    <div><label>Current season (year)</label><input type="number" name="season" value="{{ settings.season }}" min="2000" max="2100" required>
+      <div class="field-help">New gifts and boxes go into this season. Past seasons stay in the history.</div></div>
+    <div><label>Currency symbol</label><input type="text" name="currency" value="{{ settings.currency }}" maxlength="3"></div>
+    <div class="wide"><label>Address for QR codes</label>
+      <input type="text" name="base_url" value="{{ settings.base_url }}" placeholder="{{ env_base_url or 'http://192.168.1.50:8000' }}">
+      <div class="field-help">The address your phone uses to reach this app, e.g. <code>http://192.168.1.50:8000</code> or <code>https://gifts.example.com</code>. Leave blank to use {% if env_base_url %}the BASE_URL setting (<code>{{ env_base_url }}</code>){% else %}whatever address you're using right now{% endif %}. Printed labels keep the address they were printed with.</div></div>
+    <div><label>Box code prefix</label><input type="text" name="box_prefix" value="{{ settings.box_prefix }}" maxlength="6">
+      <div class="field-help">Boxes are numbered like <span class="code">{{ settings.box_prefix }}-001</span>. Pick something boring.</div></div>
+    <div><label>Sign-in page title</label><input type="text" name="login_title" value="{{ settings.login_title }}">
+      <div class="field-help">What a curious kid sees after scanning a label.</div></div>
+  </div>
+  <div class="actions"><button type="submit">Save</button></div>
+</form>
+
+<form method="post" class="card" id="password">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="section" value="password">
+  <h2>Change password</h2>
+  <p><label>Current password</label><input type="password" name="current" autocomplete="current-password" required></p>
+  <p><label>New password</label><input type="password" name="new" autocomplete="new-password" minlength="10" required></p>
+  <p><label>New password again</label><input type="password" name="new2" autocomplete="new-password" required></p>
+  <div class="actions"><button type="submit">Change password</button></div>
+</form>
+
+<form method="post" class="card" id="sizes">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="section" value="sizes">
+  <h2>Gift sizes</h2>
+  <table>
+    <thead><tr><th>Name</th><th style="width: 80px">Order</th><th style="width: 70px">Delete</th></tr></thead>
+    <tbody>
+    {% for s in sizes %}
+    <tr><td><input type="text" name="name_{{ s.id }}" value="{{ s.name }}"></td>
+        <td><input type="number" name="order_{{ s.id }}" value="{{ s.sort_order }}"></td>
+        <td><input type="checkbox" name="delete_{{ s.id }}" aria-label="Delete {{ s.name }}"></td></tr>
+    {% endfor %}
+    <tr><td colspan="3"><input type="text" name="new_name" placeholder="Add a size…"></td></tr>
+    </tbody>
+  </table>
+  <div class="actions"><button type="submit">Save sizes</button></div>
+</form>
+
+<form method="post" class="card" id="locations">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="section" value="locations">
+  <h2>Storage spots</h2>
+  <table>
+    <thead><tr><th>Name</th><th style="width: 70px">Delete</th></tr></thead>
+    <tbody>
+    {% for l in locations %}
+    <tr><td><input type="text" name="name_{{ l.id }}" value="{{ l.name }}"></td>
+        <td><input type="checkbox" name="delete_{{ l.id }}" aria-label="Delete {{ l.name }}"></td></tr>
+    {% endfor %}
+    <tr><td colspan="2"><input type="text" name="new_name" placeholder="Add a spot (e.g. Attic, Car trunk)…"></td></tr>
+    </tbody>
+  </table>
+  <div class="actions"><button type="submit">Save spots</button></div>
+</form>
+</div>
+
+<form method="post" class="card" id="label_sizes" style="margin-top: 1rem">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="section" value="label_sizes">
+  <h2>Label sizes</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Name</th><th style="width: 110px">Width</th><th style="width: 110px">Height</th><th style="width: 90px">Unit</th><th style="width: 70px">Default</th><th style="width: 70px">Delete</th></tr></thead>
+    <tbody>
+    {% for l in label_sizes %}
+    <tr>
+      <td><input type="text" name="lname_{{ l.id }}" value="{{ l.name }}"></td>
+      <td><input type="number" step="0.01" min="0.5" name="lwidth_{{ l.id }}" value="{{ l.width }}"></td>
+      <td><input type="number" step="0.01" min="0.5" name="lheight_{{ l.id }}" value="{{ l.height }}"></td>
+      <td><select name="lunit_{{ l.id }}"><option value="in" {{ 'selected' if l.unit == 'in' }}>in</option><option value="mm" {{ 'selected' if l.unit == 'mm' }}>mm</option></select></td>
+      <td><input type="radio" name="default" value="{{ l.id }}" {{ 'checked' if l.is_default }} aria-label="Default"></td>
+      <td><input type="checkbox" name="ldelete_{{ l.id }}" aria-label="Delete"></td>
+    </tr>
+    {% endfor %}
+    <tr>
+      <td><input type="text" name="new_name" placeholder="New size name (optional)"></td>
+      <td><input type="number" step="0.01" min="0.5" name="new_width" placeholder="W"></td>
+      <td><input type="number" step="0.01" min="0.5" name="new_height" placeholder="H"></td>
+      <td><select name="new_unit"><option value="in">in</option><option value="mm">mm</option></select></td>
+      <td><input type="checkbox" name="new_default" aria-label="Make default"></td>
+      <td></td>
+    </tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="actions"><button type="submit">Save label sizes</button></div>
+</form>
+{% endblock %}

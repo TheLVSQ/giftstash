@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_chip, options with context %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="muted small"><a href="{{ url_for('views.boxes') }}">← Boxes</a></div>
+    <h1 class="code">{{ box.code }}</h1>
+    <div class="muted">{{ box.location or 'No location set' }} · {{ box.gift_count }} gift{{ '' if box.gift_count == 1 else 's' }} · {{ money(box.total_cents) }}</div>
+  </div>
+  <div class="actions">
+    <a class="btn" href="{{ url_for('views.gift_new', box_id=box.id) }}">+ Add gift to this box</a>
+    <a class="btn secondary" href="{{ url_for('labels.print_labels', box=box.id) }}">🖨 Label</a>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Inside</h2>
+  {% if gifts %}
+  <div class="gift-cards">
+    {% for g in gifts %}
+    <a class="gift-card" href="{{ url_for('views.gift_detail', gift_id=g.id) }}" style="text-decoration: none; color: inherit">
+      <div>
+        <div class="title">{{ g.title }}</div>
+        <div class="small muted">For <strong>{{ g.recipient or '—' }}</strong> · from {{ g.giver or '—' }}{% if g.size %} · {{ g.size }}{% endif %}</div>
+      </div>
+      <div class="right">{{ status_chip(g.status) }}<div class="small">{{ money(g.price_cents) }}</div></div>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}<p class="muted">Empty. Add a gift to this box.</p>{% endif %}
+</div>
+
+<div class="card">
+  <h2>Box details</h2>
+  <form method="post" action="{{ url_for('views.box_edit', box_id=box.id) }}" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div><label>Where it lives</label><select name="location_id">{{ options(locations, box.location_id, "Choose…") }}</select></div>
+    <div><label>Private note</label><input type="text" name="description" value="{{ box.description or '' }}"></div>
+    <div class="wide actions" style="margin-top: 0"><button type="submit" class="secondary">Save</button></div>
+  </form>
+  <form method="post" action="{{ url_for('views.box_delete', box_id=box.id) }}" data-confirm="Delete {{ box.code }}? Gifts inside stay in the list, just not in a box." class="actions">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="danger small">Delete box</button>
+    <span class="small muted">Label {{ 'printed ' ~ box.label_printed_at[:10] if box.label_printed_at else 'not printed yet' }}</span>
+  </form>
+</div>
+{% endblock %}

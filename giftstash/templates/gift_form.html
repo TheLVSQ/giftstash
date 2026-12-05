@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% from "_macros.html" import options with context %}
+{% block content %}
+{% set editing = gift.id is defined and gift.id %}
+<div class="page-head">
+  <h1>{{ 'Edit gift' if editing else 'Add a gift' }}</h1>
+  {% if editing %}<a href="{{ url_for('views.gift_detail', gift_id=gift.id) }}">Cancel</a>{% endif %}
+</div>
+{% if not people %}
+<div class="notice">Add the people you're shopping for on the <a href="{{ url_for('admin.people') }}">People</a> page first, including givers like "Mom &amp; Dad" or "Santa".</div>
+{% endif %}
+<form method="post" enctype="multipart/form-data" class="card">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="form-grid">
+    <div class="wide"><label for="title">What is it?</label>
+      <input id="title" name="title" type="text" required value="{{ gift.title or '' }}" placeholder="LEGO castle set" {{ 'autofocus' if not editing }}></div>
+
+    <div><label for="recipient_id">For</label>
+      <select id="recipient_id" name="recipient_id">{{ options(people, gift.recipient_id, "Choose…") }}</select></div>
+    <div><label for="giver_id">From (giver)</label>
+      <select id="giver_id" name="giver_id">{{ options(people, gift.giver_id, "Choose…") }}</select>
+      <div class="field-help">Who it's "from" on the tag, e.g. a sibling or Santa.</div></div>
+    <div><label for="size_id">Gift size</label>
+      <select id="size_id" name="size_id">{{ options(sizes, gift.size_id, "Choose…") }}</select></div>
+    <div><label for="status">Status</label>
+      <select id="status" name="status">
+        {% for k, v in STATUSES %}<option value="{{ k }}" {{ 'selected' if (gift.status or 'ordered') == k }}>{{ v }}</option>{% endfor %}
+      </select></div>
+
+    <div><label for="price">Cost</label>
+      <input id="price" name="price" type="text" inputmode="decimal" placeholder="0.00"
+        value="{{ form.price if form.price is defined else ('%.2f'|format(gift.price_cents / 100) if gift.price_cents is not none and gift.price_cents is defined else '') }}"></div>
+    <div><label for="store">Where bought</label>
+      <input id="store" name="store" type="text" list="stores" value="{{ gift.store or '' }}" placeholder="Amazon, Target…"></div>
+    <div><label for="purchased_on">When bought</label>
+      <input id="purchased_on" name="purchased_on" type="date" value="{{ gift.purchased_on or '' }}"></div>
+    <div><label for="order_number">Order #</label>
+      <input id="order_number" name="order_number" type="text" value="{{ gift.order_number or '' }}"></div>
+
+    <div><label for="box_id">Box</label>
+      <select id="box_id" name="box_id">
+        <option value="">Not in a box</option>
+        <option value="new">+ New box (gets a new label)</option>
+        {% for b in boxes %}<option value="{{ b.id }}" {{ 'selected' if gift.box_id is not none and gift.box_id|string == b.id|string }}>{{ b.code }}{% if b.location %} · {{ b.location }}{% endif %}{% if b.description %} · {{ b.description }}{% endif %}</option>{% endfor %}
+      </select>
+      <div class="field-help">Store it in its shipping box? Pick "New box" and print a label.</div></div>
+    <div id="location-field"><label for="location_id">Where is it stored?</label>
+      <select id="location_id" name="location_id">{{ options(locations, gift.location_id, "Choose…") }}</select></div>
+    <div><label for="return_by">Return by</label>
+      <input id="return_by" name="return_by" type="date" value="{{ gift.return_by or '' }}"></div>
+    <div><label for="tracking_number">Tracking #</label>
+      <input id="tracking_number" name="tracking_number" type="text" value="{{ gift.tracking_number or '' }}"></div>
+
+    <div class="wide"><label for="product_url">Product link</label>
+      <input id="product_url" name="product_url" type="text" inputmode="url" value="{{ gift.product_url or '' }}" placeholder="https://…"></div>
+    <div class="wide"><label for="notes">Notes</label>
+      <textarea id="notes" name="notes" placeholder="Size, color, batteries needed, needs assembly…">{{ gift.notes or '' }}</textarea></div>
+    <div class="wide"><label for="receipts">Receipt (photo or PDF)</label>
+      <input id="receipts" name="receipts" type="file" multiple accept="image/*,application/pdf,.heic">
+      {% if receipts %}<div class="field-help">{{ receipts|length }} receipt(s) already attached.</div>{% endif %}</div>
+  </div>
+  <div class="actions">
+    <button type="submit">Save gift</button>
+    {% if not editing %}<button type="submit" name="again" value="1" class="secondary">Save &amp; add another from this order</button>{% endif %}
+  </div>
+</form>
+<datalist id="stores">
+  {% for s in ['Amazon', 'Target', 'Walmart', 'Costco', 'Best Buy', 'Etsy', 'Kohl\'s', 'Local shop'] %}<option value="{{ s }}">{% endfor %}
+</datalist>
+{% endblock %}

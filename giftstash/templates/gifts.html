@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_chip, options with context %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Gifts</h1>
+    <div class="muted">{{ gifts|length }} shown · {{ money(total) }} spent (ideas not counted)</div>
+  </div>
+  <div class="actions">
+    <a class="btn secondary" href="{{ url_for('views.export_csv', season=season) }}">Export CSV</a>
+    <a class="btn" href="{{ url_for('views.gift_new') }}">+ Add gift</a>
+  </div>
+</div>
+
+<form class="filters card" method="get">
+  <div class="q"><label for="q">Search</label><input id="q" type="search" name="q" value="{{ q }}" placeholder="Name, store, order #, notes"></div>
+  <div><label>For</label><select name="recipient" data-autosubmit>{{ options(people, filters.recipient, "Anyone") }}</select></div>
+  <div><label>From</label><select name="giver" data-autosubmit>{{ options(people, filters.giver, "Anyone") }}</select></div>
+  <div><label>Size</label><select name="size" data-autosubmit>{{ options(sizes, filters.size, "Any size") }}</select></div>
+  <div><label>Status</label>
+    <select name="status" data-autosubmit>
+      <option value="">Any status</option>
+      {% for k, v in STATUSES %}<option value="{{ k }}" {{ 'selected' if filters.status == k }}>{{ v }}</option>{% endfor %}
+    </select></div>
+  <div><label>Sort</label>
+    <select name="sort" data-autosubmit>
+      {% for k, v in [('recipient','By person'),('newest','Newest first'),('purchased','Purchase date'),('price','Price'),('box','Box'),('status','Status')] %}
+      <option value="{{ k }}" {{ 'selected' if sort == k }}>{{ v }}</option>{% endfor %}
+    </select></div>
+  <input type="hidden" name="season" value="{{ season }}">
+  <div style="flex: 0 0 auto"><button type="submit">Filter</button> <a href="{{ url_for('views.gifts') }}" class="small">Reset</a></div>
+</form>
+
+<div class="card table-wrap">
+{% if gifts %}
+<table>
+  <thead><tr>
+    <th>Gift</th><th>For</th><th>From</th><th class="hide-sm">Size</th><th>Status</th>
+    <th class="num">Price</th><th class="hide-sm">Store</th><th class="hide-sm">Bought</th><th>Box / spot</th><th class="hide-sm" title="Receipts">🧾</th>
+  </tr></thead>
+  <tbody>
+  {% for g in gifts %}
+  <tr>
+    <td><a href="{{ url_for('views.gift_detail', gift_id=g.id) }}">{{ g.title }}</a></td>
+    <td>{{ g.recipient or '—' }}</td>
+    <td>{{ g.giver or '—' }}</td>
+    <td class="hide-sm">{{ g.size or '—' }}</td>
+    <td>{{ status_chip(g.status) }}</td>
+    <td class="num">{{ money(g.price_cents) }}</td>
+    <td class="hide-sm">{{ g.store or '' }}</td>
+    <td class="hide-sm nowrap">{{ g.purchased_on or '' }}</td>
+    <td>{% if g.box_code %}<a class="code" href="{{ url_for('views.box_detail', box_id=g.box_id) }}">{{ g.box_code }}</a>{% endif %}
+        {% if g.location %}<div class="small muted">{{ g.location }}</div>{% endif %}</td>
+    <td class="hide-sm">{{ g.receipt_count or '' }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No gifts match. <a href="{{ url_for('views.gift_new') }}">Add the first one</a>.</p>
+{% endif %}
+</div>
+{% endblock %}

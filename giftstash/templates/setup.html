@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}First-time setup{% endblock %}
+{% block content %}
+<div class="auth">
+  <div class="card">
+    <h1>🎁 Set up GiftStash</h1>
+    <p class="muted small">Create the one owner account. The setup code is printed in the server log and saved in <code>data/setup-code.txt</code>.</p>
+    {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <p><label for="setup_code">Setup code</label>
+        <input id="setup_code" name="setup_code" type="text" autocomplete="off" autocapitalize="characters" required autofocus></p>
+      <p><label for="username">Username</label>
+        <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" required></p>
+      <p><label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="new-password" minlength="{{ min_password }}" required>
+        <span class="field-help">At least {{ min_password }} characters.</span></p>
+      <p><label for="password2">Password again</label>
+        <input id="password2" name="password2" type="password" autocomplete="new-password" required></p>
+      <button type="submit">Create account</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

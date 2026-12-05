@@ -1,0 +1,98 @@
+# 🎁 GiftStash
+
+A private, self-hosted holiday gift tracker for one household.
+
+- **Track every gift**: who it's for, who it's from (great when the kids "give" to each other), where and when you bought it, the cost, gift size (stocking stuffer → big gift), status, order and tracking numbers, return-by date, notes and receipts.
+- **Hide gifts in plain sight**: keep gifts in their plain shipping boxes and stick a printed label on each. The label shows only a boring box code and a QR code. Scanning it opens that box in the app, after you sign in.
+- **See the big picture**: a dashboard with spend per person vs budget, a fairness check by gift size, a giver → recipient matrix, spend by store and week, and what's still in transit.
+
+It's a small Flask + SQLite app with no external services, no tracking and no JavaScript frameworks.
+
+## Quick start
+
+### Docker (recommended)
+
+```bash
+git clone https://github.com/<you>/giftstash.git
+cd giftstash
+cp .env.example .env        # set BASE_URL, and PUID/PGID from `id -u` / `id -g`
+mkdir -p data
+docker compose up -d --build
+docker compose logs giftstash | grep "setup code"
+```
+
+Open `http://<your-server>:8000`, enter the setup code and create your account.
+
+### Without Docker
+
+Needs Python 3.11+ and [uv](https://docs.astral.sh/uv/).
+
+```bash
+uv sync
+uv run gunicorn -b 0.0.0.0:8000 -w 1 --threads 4 wsgi:app
+```
+
+The setup code is printed in the terminal and saved in `data/setup-code.txt`.
+
+Want to look around first? On an empty install, `uv run flask --app wsgi demo-data --with-demo-login` adds made-up sample gifts and a `demo` / `demo-password-123` login. Don't do this on your real install.
+
+## Printing labels
+
+1. Go to **Settings → Address for QR codes** and enter the address your phone uses to reach the app, such as `http://192.168.1.50:8000`. Don't use `localhost`: a phone can't open it.
+2. Add a gift and pick **Box → New box**, or create empty boxes on the **Boxes** page.
+3. Open **Labels**, tick the boxes, pick a label size and press **Preview & print**.
+4. In the print dialog (Chrome or Edge work best):
+   - choose your label printer,
+   - set the paper size to the label size (add a custom size in the printer driver if it isn't listed),
+   - margins **None**, scale **100%**, headers and footers **off**.
+
+Each label prints on its own page. The default size is 3 × 2 in; add your own sizes under **Settings → Label sizes** in inches or millimetres.
+
+What's on a label: the QR code and the box code (`BOX-007`). You can optionally add the storage spot, recipients' initials (kids can read these!) or an extra line of text such as "Household · Misc".
+
+## Privacy and security
+
+- One owner account. Every page, receipt and QR link requires sign-in.
+- First-run setup needs a one-time code from the server log, so nobody else on your network can claim the app.
+- QR codes contain only an opaque link (`/b/k3J9…`), never a gift or a name. The sign-in page title is configurable ("Storage Inventory" by default).
+- Passwords are hashed; failed logins are throttled; forms are CSRF-protected; receipts are served only through an authenticated route.
+- If you expose it to the internet, put it behind HTTPS (a reverse proxy or a tunnel) and set `COOKIE_SECURE=1` and `TRUST_PROXY=1`.
+
+## Configuration
+
+All optional, via environment variables or `.env`:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `BASE_URL` | the address in use | Where QR codes point. The Settings page overrides it. |
+| `DATA_DIR` | `./data` (`/data` in Docker) | Database, receipts and secret key. |
+| `COOKIE_SECURE` | `0` | `1` when served over HTTPS. |
+| `TRUST_PROXY` | `0` | `1` behind a reverse proxy. |
+| `SESSION_DAYS` | `30` | How long "Keep me signed in" lasts. |
+| `SECRET_KEY` | generated | Session signing key; generated into `data/secret_key` if unset. |
+
+## Backups
+
+Everything lives in `data/`: `giftstash.db` plus the `receipts/` folder. Back up that folder. **Gifts → Export CSV** gives you a spreadsheet copy.
+
+## Forgot your password?
+
+Stop the app, then remove the owner so setup runs again (your gifts are kept):
+
+```bash
+sqlite3 data/giftstash.db "DELETE FROM owner;"
+```
+
+Start the app again and use the new setup code from the log.
+
+## Development
+
+```bash
+uv sync
+uv run pytest
+uv run flask --app wsgi run --debug
+```
+
+## License
+
+MIT

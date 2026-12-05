@@ -1,0 +1,195 @@
+import io
+import re
+
+import pytest
+
+from giftstash import create_app
+
+PASSWORD = "correct horse battery"
+
+
+@pytest.fixture()
+def app(tmp_path):
+    from giftstash import auth
+    auth._fails.clear()
+    return create_app({"DATA_DIR": str(tmp_path), "TESTING": True})
+
+
+@pytest.fixture()
+def client(app):
+    return app.test_client()
+
+
+def csrf(client, path="/login"):
+    html = client.get(path).get_data(as_text=True)
+    return re.search(r'name="csrf_token" value="([^"]+)"', html).group(1)
+
+
+def setup_owner(app, client):
+    code = (app.config["DATA_DIR"] + "/setup-code.txt")
+    code = open(code).read().strip()
+    token = csrf(client, "/setup")
+    r = client.post("/setup", data={"csrf_token": token, "setup_code": code, "username": "owner",
+                                    "password": PASSWORD, "password2": PASSWORD})
+    assert r.status_code == 302
+    return token
+
+
+@pytest.fixture()
+def authed(app, client):
+    setup_owner(app, client)
+    return client
+
+
+def tok(client):
+    with client.session_transaction() as s:
+        return s["csrf_token"]
+
+
+# --- auth -----------------------------------------------------------------
+
+def test_fresh_install_redirects_to_setup(client):
+    assert client.get("/").headers["Location"].endswith("/setup")
+
+
+def test_setup_rejects_wrong_code(client):
+    token = csrf(client, "/setup")
+    r = client.post("/setup", data={"csrf_token": token, "setup_code": "NOPE", "username": "x",
+                                    "password": PASSWORD, "password2": PASSWORD})
+    assert b"setup code is not right" in r.data
+
+
+def test_setup_locked_after_owner_exists(app, client):
+    setup_owner(app, client)
+    client.post("/logout", data={"csrf_token": tok(client)})
+    r = client.get("/setup")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/login")
+    r = client.post("/setup", data={"csrf_token": csrf(client), "setup_code": "X", "username": "evil",
+                                    "password": PASSWORD, "password2": PASSWORD})
+    assert r.status_code == 302 and r.headers["Location"].endswith("/login")
+
+
+@pytest.mark.parametrize("path", ["/", "/gifts", "/gifts/new", "/boxes", "/labels", "/people",
+                                  "/settings", "/export/gifts.csv", "/receipts/1", "/b/sometoken",
+                                  "/labels/print?box=1"])
+def test_every_page_needs_login(app, client, path):
+    setup_owner(app, client)
+    client.post("/logout", data={"csrf_token": tok(client)})
+    r = client.get(path)
+    assert r.status_code == 302
+    assert "/login" in r.headers["Location"]
+
+
+def test_scan_then_login_lands_on_box(app, client):
+    setup_owner(app, client)
+    t = tok(client)
+    client.post("/boxes/new", data={"csrf_token": t})
+    with app.app_context():
+        from giftstash.db import get_db
+        token = get_db().execute("SELECT token FROM boxes").fetchone()[0]
+    client.post("/logout", data={"csrf_token": t})
+    r = client.get(f"/b/{token}")
+    assert f"next=/b/{token}" in r.headers["Location"]
+    r = client.post("/login", data={"csrf_token": csrf(client), "username": "owner",
+                                    "password": PASSWORD, "next": f"/b/{token}"})
+    assert r.headers["Location"] == f"/b/{token}"
+    assert client.get(f"/b/{token}").headers["Location"].startswith("/boxes/")
+
+
+def test_login_ignores_offsite_next(app, client):
+    setup_owner(app, client)
+    client.post("/logout", data={"csrf_token": tok(client)})
+    r = client.post("/login", data={"csrf_token": csrf(client), "username": "owner",
+                                    "password": PASSWORD, "next": "//evil.example.com/x"})
+    assert r.headers["Location"] == "/"
+
+
+def test_login_throttle(app, client):
+    setup_owner(app, client)
+    client.post("/logout", data={"csrf_token": tok(client)})
+    for _ in range(5):
+        client.post("/login", data={"csrf_token": csrf(client), "username": "owner", "password": "bad"})
+    r = client.post("/login", data={"csrf_token": csrf(client), "username": "owner", "password": PASSWORD})
+    assert b"Too many attempts" in r.data
+
+
+def test_post_without_csrf_is_rejected(authed):
+    assert authed.post("/people", data={"name": "Mallory"}).status_code == 400
+
+
+# --- gifts, boxes, receipts, labels ---------------------------------------
+
+def add_person(client, name, budget=""):
+    client.post("/people", data={"csrf_token": tok(client), "name": name, "budget": budget})
+
+
+def test_full_flow(app, authed, monkeypatch):
+    c = authed
+    from giftstash import labels
+    encoded = []
+    real_qr = labels.qr_svg
+    monkeypatch.setattr(labels, "qr_svg", lambda data: encoded.append(data) or real_qr(data))
+    add_person(c, "Ava", "200")
+    add_person(c, "Ben", "150")
+    add_person(c, "Santa")
+    with app.app_context():
+        from giftstash.db import get_db
+        ids = {r["name"]: r["id"] for r in get_db().execute("SELECT id, name FROM people")}
+        sizes = {r["name"]: r["id"] for r in get_db().execute("SELECT id, name FROM size_categories")}
+    r = c.post("/gifts/new", data={
+        "csrf_token": tok(c), "title": "Telescope", "recipient_id": ids["Ava"], "giver_id": ids["Ben"],
+        "size_id": sizes["Big gift"], "status": "arrived", "price": "$129.99", "store": "Target",
+        "purchased_on": "2026-11-28", "box_id": "new", "location_id": "1",
+        "receipts": (io.BytesIO(b"%PDF-1.4 test"), "receipt.pdf"),
+    }, content_type="multipart/form-data")
+    assert r.status_code == 302
+    gift_url = r.headers["Location"]
+    page = c.get(gift_url).get_data(as_text=True)
+    assert "Telescope" in page and "$129.99" in page and "receipt.pdf" in page
+
+    with app.app_context():
+        from giftstash.db import get_db
+        db = get_db()
+        box = db.execute("SELECT * FROM boxes").fetchone()
+        receipt_id = db.execute("SELECT id FROM receipts").fetchone()[0]
+    assert box["code"] == "BOX-001"
+
+    # Receipt served only to the owner, with a safe content type.
+    r = c.get(f"/receipts/{receipt_id}")
+    assert r.status_code == 200 and r.mimetype == "application/pdf"
+
+    # Bad upload type is skipped.
+    c.post(gift_url.replace("/gifts/", "/gifts/") + "/receipts",
+           data={"csrf_token": tok(c), "receipts": (io.BytesIO(b"<svg/>"), "x.svg")},
+           content_type="multipart/form-data")
+    with app.app_context():
+        from giftstash.db import get_db
+        assert get_db().execute("SELECT COUNT(*) FROM receipts").fetchone()[0] == 1
+
+    # Dashboard shows the spend and fairness table.
+    dash = c.get("/").get_data(as_text=True)
+    assert "$129.99" in dash and "Fairness check" in dash and "Who gives what" in dash
+
+    # Label: QR points at BASE_URL/b/<token>, and the label shows no gift or name.
+    c.post("/settings", data={"csrf_token": tok(c), "section": "general", "season": "2026",
+                              "base_url": "http://192.168.1.50:8000/", "box_prefix": "BOX",
+                              "login_title": "Storage Inventory", "currency": "$"})
+    html = c.get(f"/labels/print?box={box['id']}").get_data(as_text=True)
+    assert encoded == [f"http://192.168.1.50:8000/b/{box['token']}"]
+    sheet = html.split('class="sheet"')[1]
+    assert "Telescope" not in sheet and "Ava" not in sheet
+    assert "BOX-001" in sheet and "<svg" in sheet
+    assert "@page { size: 3.0in 2.0in" in html
+
+    # CSV export
+    csv_text = c.get("/export/gifts.csv").get_data(as_text=True)
+    assert "Telescope" in csv_text and "$129.99" in csv_text
+
+
+def test_money_parsing():
+    from giftstash.db import format_money, parse_money
+    assert parse_money("$1,234.5") == 123450
+    assert parse_money("") is None
+    assert format_money(123450) == "$1,234.50"
+    with pytest.raises(ValueError):
+        parse_money("abc")

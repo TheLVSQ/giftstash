@@ -1,0 +1,182 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Season {{ season }}</h1>
+    <div class="muted">{% if days_left > 0 %}{{ days_left }} days until Christmas{% elif days_left == 0 %}It's Christmas! 🎄{% else %}Season wrapped up{% endif %}</div>
+  </div>
+  <div class="actions">
+    {% if seasons|length > 1 %}
+    <form method="get" class="inline"><select name="season" data-autosubmit aria-label="Season">
+      {% for s in seasons %}<option value="{{ s }}" {{ 'selected' if s == season }}>{{ s }}</option>{% endfor %}
+    </select></form>
+    {% endif %}
+    <a class="btn" href="{{ url_for('views.gift_new') }}">+ Add gift</a>
+  </div>
+</div>
+
+<div class="grid kpis">
+  <div class="card kpi"><div class="label">Spent</div><div class="value">{{ money(kpis.total) }}</div>
+    <div class="sub">{{ kpis.count }} gift{{ '' if kpis.count == 1 else 's' }} · avg {{ money(kpis.avg) }}</div></div>
+  <div class="card kpi {{ 'warn' if kpis.remaining is not none and kpis.remaining < 0 }}"><div class="label">Budget left</div>
+    <div class="value">{{ money(kpis.remaining) if kpis.remaining is not none else '—' }}</div>
+    <div class="sub">{{ 'of ' ~ money(kpis.budget) if kpis.budget else 'Set budgets on People' }}</div></div>
+  <div class="card kpi"><div class="label">Ideas</div><div class="value">{{ kpis.ideas }}</div>
+    <div class="sub">{{ money(kpis.ideas_cents) }} if you buy them all</div></div>
+  <div class="card kpi"><div class="label">Pipeline</div>
+    <div class="sub" style="margin-top: .35rem">
+      {% for k, v in STATUSES %}<a href="{{ url_for('views.gifts', status=k) }}" class="chip status-{{ k }}" style="text-decoration: none; margin: 0 .15rem .25rem 0">{{ v }} {{ status_counts[k] }}</a>{% endfor %}
+    </div></div>
+</div>
+
+{% if kpis.loose or kpis.unprinted or returns_due %}
+<div class="notice">
+  {% if kpis.unprinted %}🖨 {{ kpis.unprinted }} box{{ '' if kpis.unprinted == 1 else 'es' }} without a printed label. <a href="{{ url_for('labels.index') }}">Print labels</a>.<br>{% endif %}
+  {% if kpis.loose %}📦 {{ kpis.loose }} arrived gift{{ '' if kpis.loose == 1 else 's' }} not in a box yet. <a href="{{ url_for('views.gifts', status='arrived', box='none') }}">See gifts</a>.<br>{% endif %}
+  {% for r in returns_due %}↩️ Return window for <a href="{{ url_for('views.gift_detail', gift_id=r.id) }}">{{ r.title }}</a> ({{ r.store or 'store?' }}) ends {{ r.return_by }}.<br>{% endfor %}
+</div>
+{% endif %}
+
+{% if not has_data %}
+<div class="card">
+  <h2>Getting started</h2>
+  <ol>
+    <li>Add everyone on the <a href="{{ url_for('admin.people') }}">People</a> page, plus givers like “Santa”.</li>
+    <li>Set the <a href="{{ url_for('admin.settings') }}#general">address for QR codes</a> to the address your phone uses.</li>
+    <li><a href="{{ url_for('views.gift_new') }}">Add a gift</a> and choose “New box”.</li>
+    <li><a href="{{ url_for('labels.index') }}">Print the label</a> and stick it on the box.</li>
+  </ol>
+</div>
+{% else %}
+
+<div class="grid two">
+  <div class="card">
+    <h2>Spent per person</h2>
+    {% for r in recipients %}
+    {% set p = r.person %}
+    <div class="bar-row">
+      <div class="name"><span class="dot" style="background: {{ p.color or '#9ca3af' }}"></span>
+        {% if p.id %}<a href="{{ url_for('views.gifts', recipient=p.id) }}">{{ p.name }}</a>{% else %}{{ p.name }}{% endif %}</div>
+      <div class="bar" title="{{ r.count }} gifts">
+        <div class="fill {{ 'over' if p.budget_cents and r.cents > p.budget_cents }}" style="width: {{ (100 * r.cents / max_rec)|round(1) }}%; {{ '' if p.budget_cents and r.cents > p.budget_cents else 'background: ' ~ (p.color or '#1e6b45') }}"></div>
+        {% if p.budget_cents %}<div class="budget" style="left: {{ (100 * p.budget_cents / max_rec)|round(1) }}%" title="Budget {{ money(p.budget_cents) }}"></div>{% endif %}
+      </div>
+      <div class="num right">{{ money(r.cents) }}<div class="small muted">{{ r.count }} gift{{ '' if r.count == 1 else 's' }}{% if p.budget_cents %} / {{ money(p.budget_cents) }}{% endif %}</div></div>
+    </div>
+    {% endfor %}
+    <div class="legend"><span>▮ spent</span><span>| budget</span><span style="color: var(--red)">▮ over budget</span></div>
+  </div>
+
+  <div class="card">
+    <h2>Spent per giver</h2>
+    {% for gv in givers %}
+    <div class="bar-row">
+      <div class="name"><span class="dot" style="background: {{ gv.person.color or '#9ca3af' }}"></span>{{ gv.person.name }}</div>
+      <div class="bar"><div class="fill" style="width: {{ (100 * gv.cents / max_giver)|round(1) }}%; background: {{ gv.person.color or '#1e6b45' }}"></div></div>
+      <div class="num right">{{ money(gv.cents) }}<div class="small muted">{{ gv.count }} gift{{ '' if gv.count == 1 else 's' }}</div></div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="card" style="margin-top: 1rem">
+  <div class="page-head" style="margin-bottom: .5rem">
+    <h2 style="margin: 0">Fairness check: gifts by size</h2>
+    {% if groups %}
+    <form method="get" class="inline">
+      <input type="hidden" name="season" value="{{ season }}">
+      <select name="group" data-autosubmit aria-label="Compare">
+        {% for gname in groups %}<option value="{{ gname }}" {{ 'selected' if gname == group }}>Compare: {{ gname|capitalize }}</option>{% endfor %}
+        <option value="all" {{ 'selected' if group == 'all' }}>Compare: everyone</option>
+      </select>
+    </form>{% endif %}
+  </div>
+  <p class="small muted" style="margin-top: -.5rem">Count of gifts each person is getting in each size. <span class="chip" style="background:#e6f2ea">Green</span> leads that size; <span class="chip" style="background:#fff4e0">amber</span> is behind the leader.</p>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>For</th>{% for c in size_cols %}<th class="num">{{ c.name }}</th>{% endfor %}<th class="num">Total</th><th class="num">Spent</th></tr></thead>
+    <tbody>
+    {% for r in fair_rows %}
+    <tr>
+      <td><span class="dot" style="background: {{ r.person.color or '#9ca3af' }}"></span>{{ r.person.name }}</td>
+      {% for c in size_cols %}
+        {% set n = r.by_size[c.id] %}
+        <td class="num {{ 'empty' if n == 0 and size_max[c.id] == 0 else ('lead' if n == size_max[c.id] and n > 0 else ('behind' if n < size_max[c.id] else '')) }}"
+            title="{{ money(r.by_size_cents[c.id]) }}">{{ n }}</td>
+      {% endfor %}
+      <td class="num"><strong>{{ r.count }}</strong></td>
+      <td class="num">{{ money(r.cents) }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+
+<div class="card" style="margin-top: 1rem">
+  <h2>Who gives what to whom</h2>
+  <p class="small muted" style="margin-top: -.5rem">Rows are givers, columns are who gets it. Each cell: number of gifts and their cost.</p>
+  <div class="table-wrap">
+  <table class="matrix">
+    <thead><tr><th>From ↓ / For →</th>{% for p in rec_people %}<th class="num">{{ p.name }}</th>{% endfor %}<th class="num">Total</th></tr></thead>
+    <tbody>
+    {% for gv in givers %}
+    <tr>
+      <td><span class="dot" style="background: {{ gv.person.color or '#9ca3af' }}"></span>{{ gv.person.name }}</td>
+      {% for p in rec_people %}
+        {% set cell = matrix.get((gv.person.id, p.id)) %}
+        <td class="num {{ 'empty' if not cell }}">
+          {% if cell %}<a class="cell-count" href="{{ url_for('views.gifts', giver=gv.person.id, recipient=p.id) }}">{{ cell.count }}</a><span class="cell-cents">{{ money(cell.cents) }}</span>{% else %}·{% endif %}
+        </td>
+      {% endfor %}
+      <td class="num"><strong>{{ gv.count }}</strong><span class="cell-cents">{{ money(gv.cents) }}</span></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+
+<div class="grid two" style="margin-top: 1rem">
+  <div class="card">
+    <h2>Where the money went</h2>
+    {% for name, s in stores[:10] %}
+    <div class="bar-row">
+      <div class="name">{{ name }}</div>
+      <div class="bar"><div class="fill" style="width: {{ (100 * s.cents / max_store)|round(1) }}%; background: var(--gold)"></div></div>
+      <div class="num right">{{ money(s.cents) }}<div class="small muted">{{ s.count }}</div></div>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="card">
+    <h2>Spending by week</h2>
+    {% if weeks %}
+    <div class="columns">
+      {% for wk, cents in weeks %}
+      <div class="col" title="Week of {{ wk.strftime('%b %-d') }}: {{ money(cents) }}">
+        <div class="amt">{{ money(cents)[:-3] }}</div>
+        <div class="fill" style="height: {{ (85 * cents / max_week)|round(1) }}%"></div>
+        <div class="lbl">{{ wk.strftime('%b %-d') }}</div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}<p class="muted">Add purchase dates to see this.</p>{% endif %}
+  </div>
+</div>
+
+{% if not_arrived %}
+<div class="card" style="margin-top: 1rem">
+  <h2>Still on the way</h2>
+  <table>
+    <thead><tr><th>Gift</th><th>For</th><th>Store</th><th>Ordered</th><th>Tracking</th></tr></thead>
+    <tbody>
+    {% for g in not_arrived %}
+    <tr><td><a href="{{ url_for('views.gift_detail', gift_id=g.id) }}">{{ g.title }}</a></td><td>{{ g.recipient or '—' }}</td>
+        <td>{{ g.store or '' }}</td><td class="nowrap">{{ g.purchased_on or '' }}</td><td class="small">{{ g.tracking_number or '' }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

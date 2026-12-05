@@ -1,0 +1,12 @@
+{% macro status_chip(status) -%}
+<span class="chip status-{{ status }}">{{ STATUS_LABELS.get(status, status) }}</span>
+{%- endmacro %}
+
+{% macro person_name(name, color=None) -%}
+{% if name %}<span class="dot" style="background: {{ color or '#9ca3af' }}"></span>{{ name }}{% else %}<span class="muted">—</span>{% endif %}
+{%- endmacro %}
+
+{% macro options(rows, selected, blank="—") -%}
+<option value="">{{ blank }}</option>
+{% for r in rows %}<option value="{{ r.id }}" {{ 'selected' if selected is not none and selected|string == r.id|string }}>{{ r.name }}</option>{% endfor %}
+{%- endmacro %}

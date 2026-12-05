@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Labels</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<script src="{{ url_for('static', filename='app.js') }}" defer></script>
+{% set u = layout.unit %}
+<style>
+  @page { size: {{ layout.w }}{{ u }} {{ layout.h }}{{ u }}; margin: 0; }
+  .sheet { display: flex; flex-wrap: wrap; gap: 16px; padding: 1rem 0; }
+  .label {
+    width: {{ layout.w }}{{ u }}; height: {{ layout.h }}{{ u }}; padding: {{ layout.pad }}{{ u }};
+    background: #fff; color: #000; overflow: hidden; box-sizing: border-box;
+    display: flex; flex-direction: {{ 'column' if layout.portrait else 'row' }};
+    align-items: center; gap: {{ layout.pad }}{{ u }};
+    outline: 1px dashed #b9b3a6; font-family: -apple-system, "Helvetica Neue", Arial, sans-serif;
+  }
+  .label .qr { width: {{ layout.qr }}{{ u }}; height: {{ layout.qr }}{{ u }}; flex: 0 0 auto; }
+  .label .qr svg { width: 100%; height: 100%; display: block; shape-rendering: crispEdges; }
+  .label .text { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center;
+    {{ 'text-align: center; align-items: center;' if layout.portrait else '' }} }
+  .label .code { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 800;
+    font-size: {{ layout.code_font }}{{ u }}; line-height: 1.05; letter-spacing: .01em; white-space: nowrap; }
+  .label .line { font-size: {{ layout.small_font }}{{ u }}; line-height: 1.2; margin-top: {{ layout.small_font * 0.4 }}{{ u }};
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .toolbar { max-width: 900px; }
+  @media print {
+    body { background: #fff; margin: 0; }
+    .no-print { display: none !important; }
+    main { padding: 0; max-width: none; }
+    .sheet { display: block; padding: 0; gap: 0; }
+    .label { outline: none; page-break-after: always; break-after: page; }
+    .label:last-child { page-break-after: auto; break-after: auto; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="no-print toolbar">
+    <div class="page-head">
+      <div>
+        <h1>{{ labels|length }} label{{ '' if labels|length == 1 else 's' }} · {{ size.name }}</h1>
+        <div class="muted small">QR codes point to <code>{{ base_url }}/b/…</code></div>
+      </div>
+      <div class="actions">
+        <a class="btn secondary" href="{{ url_for('labels.index') }}">← Back</a>
+        <button id="print-now" type="button">🖨 Print</button>
+        <form method="post" action="{{ url_for('labels.mark_printed') }}" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          {% for l in labels %}<input type="hidden" name="box" value="{{ l.box.id }}">{% endfor %}
+          <button type="submit" class="secondary">Mark as printed</button>
+        </form>
+      </div>
+    </div>
+    {% if base_is_local %}
+    <div class="notice">⚠️ These QR codes point to <code>{{ base_url }}</code>. A phone can't open that. Set the <a href="{{ url_for('admin.settings') }}#general">address for QR codes</a> first.</div>
+    {% endif %}
+    <div class="card small">
+      <strong>Printing tips:</strong> In the print dialog pick your label printer, set paper size to <strong>{{ layout.w }} × {{ layout.h }} {{ u }}</strong>
+      (add it as a custom size in the printer driver if it's missing), margins <strong>None</strong>, scale <strong>100%</strong>, and turn off headers and footers.
+      Each label prints on its own page.
+    </div>
+  </div>
+
+  <div class="sheet">
+    {% for l in labels %}
+    <div class="label">
+      <div class="qr">{{ l.qr }}</div>
+      <div class="text">
+        {% if opts.label_show_code == '1' %}<div class="code">{{ l.box.code }}</div>{% endif %}
+        {% if opts.label_show_location == '1' and l.box.location %}<div class="line">{{ l.box.location }}</div>{% endif %}
+        {% if opts.label_show_initials == '1' and l.initials %}<div class="line">{{ l.initials }}</div>{% endif %}
+        {% if opts.label_extra_text %}<div class="line">{{ opts.label_extra_text }}</div>{% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</main>
+</body>
+</html>

@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Print labels</h1>
+    <div class="muted">One label per box. The QR opens the box in this app, behind your login.</div>
+  </div>
+</div>
+
+{% if base_is_local %}
+<div class="notice">⚠️ QR codes will point to <code>{{ base_url }}</code>, which only works on this computer. Set the <a href="{{ url_for('admin.settings') }}#general">address for QR codes</a> to the address your phone uses before printing.</div>
+{% endif %}
+
+{% if boxes %}
+<form method="get" action="{{ url_for('labels.print_labels') }}">
+  <input type="hidden" name="custom" value="1">
+  <div class="grid two">
+    <div class="card">
+      <h2>Boxes</h2>
+      <label class="checkbox"><input type="checkbox" id="select-all"> Select all</label>
+      <table>
+        <thead><tr><th></th><th>Box</th><th>Location</th><th class="num">Gifts</th><th>Label</th></tr></thead>
+        <tbody>
+        {% for b in boxes %}
+        <tr>
+          <td><input type="checkbox" name="box" value="{{ b.id }}" {{ 'checked' if not b.label_printed_at }} aria-label="{{ b.code }}"></td>
+          <td class="code">{{ b.code }}</td>
+          <td>{{ b.location or '—' }}</td>
+          <td class="num">{{ b.gift_count }}</td>
+          <td>{% if b.label_printed_at %}<span class="small muted">printed {{ b.label_printed_at[:10] }}</span>{% else %}<span class="chip status-ordered">New</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h2>Label</h2>
+      <p><label for="size">Label size</label>
+        <select id="size" name="size">
+          {% for s in sizes %}<option value="{{ s.id }}">{{ s.name }} ({{ s.width|round(2) }} × {{ s.height|round(2) }} {{ s.unit }})</option>{% endfor %}
+        </select>
+        <span class="field-help">Add sizes in <a href="{{ url_for('admin.settings') }}#label_sizes">Settings</a>.</span></p>
+      <h3>Print on the label</h3>
+      <label class="checkbox"><input type="checkbox" name="show_code" {{ 'checked' if settings.label_show_code == '1' }}> Box code (e.g. <span class="code">{{ settings.box_prefix }}-001</span>)</label>
+      <label class="checkbox"><input type="checkbox" name="show_location" {{ 'checked' if settings.label_show_location == '1' }}> Storage spot</label>
+      <label class="checkbox"><input type="checkbox" name="show_initials" {{ 'checked' if settings.label_show_initials == '1' }}> Initials of who it's for <span class="small muted">(kids can read these!)</span></label>
+      <p><label for="extra_text">Extra line (optional)</label>
+        <input id="extra_text" type="text" name="extra_text" maxlength="60" value="{{ settings.label_extra_text }}" placeholder="e.g. Household · Misc"></p>
+      <div class="actions"><button type="submit">Preview &amp; print</button></div>
+    </div>
+  </div>
+</form>
+{% else %}
+<div class="card"><p class="muted">No boxes this season yet. Add a gift and choose “New box”, or create one on the <a href="{{ url_for('views.boxes') }}">Boxes</a> page.</p></div>
+{% endif %}
+{% endblock %}

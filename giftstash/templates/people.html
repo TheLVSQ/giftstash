@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>People</h1>
+    <div class="muted">Everyone who gets or gives a gift. Add givers like “Mom &amp; Dad” or “Santa” too. Budgets are optional.</div>
+  </div>
+</div>
+
+<form method="post" class="card filters">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="q"><label>Name</label><input type="text" name="name" required placeholder="Name"></div>
+  <div><label>Relation (optional)</label><input type="text" name="relation" placeholder="Kid, Grandma, Teacher…"></div>
+  <div><label>Budget for {{ season }} (optional)</label><input type="text" name="budget" inputmode="decimal" placeholder="0.00"></div>
+  <div style="flex: 0 0 auto"><button type="submit">+ Add person</button></div>
+</form>
+
+<div class="card table-wrap">
+{% if people %}
+<table>
+  <thead><tr><th>Name</th><th>Relation</th><th class="num">Budget</th><th class="num">Spent {{ season }}</th><th class="num">Getting</th><th class="num">Giving</th><th></th></tr></thead>
+  <tbody>
+  {% for p in people %}
+  <tr {% if p.archived %}class="muted"{% endif %}>
+    <td colspan="3">
+      <form method="post" action="{{ url_for('admin.person_edit', person_id=p.id) }}" class="form-grid" style="grid-template-columns: 40px 1.4fr 1fr 110px auto; gap: .4rem; align-items: center">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="color" name="color" value="{{ p.color or '#6b7280' }}" title="Color on the dashboard" style="width: 36px; height: 32px; padding: 0; border: none">
+        <input type="text" name="name" value="{{ p.name }}" required aria-label="Name">
+        <input type="text" name="relation" value="{{ p.relation or '' }}" aria-label="Relation">
+        <input type="text" name="budget" inputmode="decimal" value="{{ '%.2f'|format(p.budget_cents / 100) if p.budget_cents is not none else '' }}" aria-label="Budget">
+        <button class="secondary small" type="submit">Save</button>
+      </form>
+    </td>
+    <td class="num">{{ money(p.spent) }}{% if p.budget_cents %}<div class="small {{ 'muted' if p.spent <= p.budget_cents else '' }}" style="{{ '' if p.spent <= p.budget_cents else 'color: var(--red)' }}">{{ (100 * p.spent / p.budget_cents)|round|int }}%</div>{% endif %}</td>
+    <td class="num">{{ p.receiving }}</td>
+    <td class="num">{{ p.giving }}</td>
+    <td class="nowrap">
+      <form method="post" action="{{ url_for('admin.person_edit', person_id=p.id) }}" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="link small" name="action" value="{{ 'unarchive' if p.archived else 'archive' }}">{{ 'Restore' if p.archived else 'Archive' }}</button>
+      </form>
+      {% if not p.receiving and not p.giving %}
+      <form method="post" action="{{ url_for('admin.person_edit', person_id=p.id) }}" class="inline" data-confirm="Remove {{ p.name }}?">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="link small" name="action" value="delete" style="color: var(--red)">Remove</button>
+      </form>{% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p class="muted">Nobody yet. Add your first person above.</p>{% endif %}
+</div>
+{% endblock %}
