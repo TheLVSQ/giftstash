@@ -29,10 +29,9 @@
     </div></div>
 </div>
 
-{% if kpis.loose or kpis.unprinted or returns_due %}
+{% if kpis.unprinted or returns_due %}
 <div class="notice">
-  {% if kpis.unprinted %}🖨 {{ kpis.unprinted }} box{{ '' if kpis.unprinted == 1 else 'es' }} without a printed label. <a href="{{ url_for('labels.index') }}">Print labels</a>.<br>{% endif %}
-  {% if kpis.loose %}📦 {{ kpis.loose }} arrived gift{{ '' if kpis.loose == 1 else 's' }} not in a box yet. <a href="{{ url_for('views.gifts', status='arrived', box='none') }}">See gifts</a>.<br>{% endif %}
+  {% if kpis.unprinted %}🖨 {{ kpis.unprinted }} label{{ '' if kpis.unprinted == 1 else 's' }} opened for printing but not marked as printed. <a href="{{ url_for('labels.index') }}">Labels</a>.<br>{% endif %}
   {% for r in returns_due %}↩️ Return window for <a href="{{ url_for('views.gift_detail', gift_id=r.id) }}">{{ r.title }}</a> ({{ r.store or 'store?' }}) ends {{ r.return_by }}.<br>{% endfor %}
 </div>
 {% endif %}
@@ -43,8 +42,8 @@
   <ol>
     <li>Add everyone on the <a href="{{ url_for('admin.people') }}">People</a> page, plus givers like “Santa”.</li>
     <li>Set the <a href="{{ url_for('admin.settings') }}#general">address for QR codes</a> to the address your phone uses.</li>
-    <li><a href="{{ url_for('views.gift_new') }}">Add a gift</a> and choose “New box”.</li>
-    <li><a href="{{ url_for('labels.index') }}">Print the label</a> and stick it on the box.</li>
+    <li><a href="{{ url_for('views.gift_new') }}">Add a gift</a>.</li>
+    <li>On the gift's page press <strong>Print label</strong> and stick it on its shipping box.</li>
   </ol>
 </div>
 {% else %}

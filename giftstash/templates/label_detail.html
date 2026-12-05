@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_chip with context %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <div class="muted small"><a href="{{ url_for('labels.index') }}">← Labels</a></div>
+    <h1 class="code">{{ label.code }}</h1>
+    <div class="muted">{{ label.gift_count }} gift{{ '' if label.gift_count == 1 else 's' }} on this label ·
+      {{ 'printed ' ~ label.label_printed_at[:10] if label.label_printed_at else 'not marked as printed' }}</div>
+  </div>
+  <div class="actions">
+    <a class="btn" href="{{ url_for('views.gift_new', box_id=label.id) }}">+ Add a gift to this label</a>
+    <a class="btn secondary" href="{{ url_for('labels.print_labels', box=label.id, back=request.path) }}">🖨 Print again</a>
+  </div>
+</div>
+
+<div class="card">
+  {% if gifts %}
+  <div class="gift-cards">
+    {% for g in gifts %}
+    <a class="gift-card" href="{{ url_for('views.gift_detail', gift_id=g.id) }}" style="text-decoration: none; color: inherit">
+      <div>
+        <div class="title">{{ g.title }}</div>
+        <div class="small muted">For <strong>{{ g.recipient or '—' }}</strong> · from {{ g.giver or '—' }}{% if g.location %} · {{ g.location }}{% endif %}</div>
+      </div>
+      <div class="right">{{ status_chip(g.status) }}<div class="small">{{ money(g.price_cents) }}</div></div>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}<p class="muted">Nothing is on this label. Add a gift to it, or delete it.</p>{% endif %}
+</div>
+
+<form method="post" action="{{ url_for('views.label_delete', label_id=label.id) }}" class="actions"
+      data-confirm="Delete label {{ label.code }}? Its gifts stay; a printed sticker will no longer open anything.">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button type="submit" class="danger small">Delete this label</button>
+</form>
+{% endblock %}

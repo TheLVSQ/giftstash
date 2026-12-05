@@ -71,7 +71,7 @@ def test_setup_locked_after_owner_exists(app, client):
 
 @pytest.mark.parametrize("path", ["/", "/gifts", "/gifts/new", "/boxes", "/labels", "/people",
                                   "/settings", "/export/gifts.csv", "/receipts/1", "/b/sometoken",
-                                  "/labels/print?box=1"])
+                                  "/labels/print?box=1", "/labels/1", "/gifts/1"])
 def test_every_page_needs_login(app, client, path):
     setup_owner(app, client)
     client.post("/logout", data={"csrf_token": tok(client)})
@@ -80,33 +80,118 @@ def test_every_page_needs_login(app, client, path):
     assert "/login" in r.headers["Location"]
 
 
-SIGNED_IN_PAGES = ["/", "/gifts", "/gifts/new", "/boxes", "/boxes?season=all", "/labels", "/people", "/settings",
-                   "/export/gifts.csv"]
+SIGNED_IN_PAGES = ["/", "/gifts", "/gifts?sort=label", "/gifts/new", "/gifts/new?box_id=1", "/labels", "/people",
+                   "/settings", "/export/gifts.csv"]
 
 
-@pytest.mark.parametrize("with_box", [False, True])
+def add_gift(client, title, **extra):
+    r = client.post("/gifts/new", data={"csrf_token": tok(client), "title": title, "status": "arrived", **extra})
+    assert r.status_code == 302, r.get_data(as_text=True)
+    return int(r.headers["Location"].rsplit("/", 1)[1])
+
+
+def print_label(client, gift_id):
+    """Press "Print label" on the gift page; returns the label id."""
+    r = client.post(f"/gifts/{gift_id}/label", data={"csrf_token": tok(client)})
+    assert r.status_code == 302 and "/labels/print?" in r.headers["Location"]
+    return int(re.search(r"box=(\d+)", r.headers["Location"]).group(1))
+
+
+def label_rows(app):
+    with app.app_context():
+        from giftstash.db import get_db
+        return get_db().execute("SELECT * FROM boxes ORDER BY id").fetchall()
+
+
+@pytest.mark.parametrize("with_label", [False, True])
 @pytest.mark.parametrize("path", SIGNED_IN_PAGES)
-def test_every_page_renders_signed_in(authed, path, with_box):
-    if with_box:
-        authed.post("/boxes/new", data={"csrf_token": tok(authed)})
+def test_every_page_renders_signed_in(authed, path, with_label):
+    if with_label:
+        print_label(authed, add_gift(authed, "Kite"))
     r = authed.get(path)
     assert r.status_code == 200, path
 
 
-def test_scan_then_login_lands_on_box(app, client):
+def test_gift_and_label_pages_render(authed):
+    gift = add_gift(authed, "Kite")
+    assert b"Print label" in authed.get(f"/gifts/{gift}").data
+    label = print_label(authed, gift)
+    for path in (f"/gifts/{gift}", f"/gifts/{gift}/edit", f"/labels/{label}", f"/labels/print?box={label}"):
+        assert authed.get(path).status_code == 200, path
+
+
+def test_old_boxes_address_redirects(authed):
+    r = authed.get("/boxes")
+    assert r.status_code == 301 and r.headers["Location"].endswith("/labels")
+
+
+def test_no_label_until_printed_and_printing_twice_reuses_it(app, authed):
+    gift = add_gift(authed, "Kite")
+    assert label_rows(app) == []
+    first = print_label(authed, gift)
+    assert print_label(authed, gift) == first
+    assert len(label_rows(app)) == 1
+
+
+def test_labels_page_prints_ticked_gifts_once_per_label(app, authed):
+    a, b = add_gift(authed, "Socks"), add_gift(authed, "Lip balm")
+    shared = print_label(authed, a)
+    authed.post(f"/gifts/{b}/edit", data={"csrf_token": tok(authed), "title": "Lip balm", "status": "arrived",
+                                          "label_id": shared})
+    c = add_gift(authed, "Kite")
+    r = authed.post("/labels/prepare", data={"csrf_token": tok(authed), "gift": [a, b, c], "custom": "1",
+                                             "show_code": "1"})
+    assert r.status_code == 302
+    ids = re.findall(r"box=(\d+)", r.headers["Location"])
+    assert len(ids) == 2 and int(ids[0]) == shared
+    html = authed.get(r.headers["Location"]).get_data(as_text=True)
+    assert html.count('class="label"') == 2
+
+
+def test_shared_label_scan_lists_gifts_and_single_scan_opens_gift(app, authed):
+    a, b = add_gift(authed, "Socks"), add_gift(authed, "Lip balm")
+    label = print_label(authed, a)
+    token = label_rows(app)[0]["token"]
+    assert authed.get(f"/b/{token}").headers["Location"] == f"/gifts/{a}"
+    authed.post(f"/gifts/{b}/edit", data={"csrf_token": tok(authed), "title": "Lip balm", "status": "arrived",
+                                          "label_id": label})
+    assert authed.get(f"/b/{token}").headers["Location"] == f"/labels/{label}"
+    page = authed.get(f"/labels/{label}").get_data(as_text=True)
+    assert "Socks" in page and "Lip balm" in page
+
+
+def test_label_goes_when_its_last_gift_leaves(app, authed):
+    a, b = add_gift(authed, "Socks"), add_gift(authed, "Lip balm")
+    label = print_label(authed, a)
+    authed.post(f"/gifts/{b}/edit", data={"csrf_token": tok(authed), "title": "Lip balm", "status": "arrived",
+                                          "label_id": label})
+    # Editing a without touching its label keeps it on the shared label.
+    authed.post(f"/gifts/{a}/edit", data={"csrf_token": tok(authed), "title": "Socks!", "status": "arrived",
+                                          "label_id": label})
+    assert len(label_rows(app)) == 1
+    authed.post(f"/gifts/{a}/delete", data={"csrf_token": tok(authed)})
+    assert len(label_rows(app)) == 1          # b is still on it
+    # "Its own label" for a gift that's alone on its label keeps that label.
+    authed.post(f"/gifts/{b}/edit", data={"csrf_token": tok(authed), "title": "Lip balm", "status": "arrived",
+                                          "label_id": ""})
+    assert len(label_rows(app)) == 1
+    authed.post(f"/gifts/{b}/delete", data={"csrf_token": tok(authed)})
+    assert label_rows(app) == []
+
+
+def test_scan_then_login_lands_on_gift(app, client):
     setup_owner(app, client)
+    gift = add_gift(client, "Kite")
+    print_label(client, gift)
+    token = label_rows(app)[0]["token"]
     t = tok(client)
-    client.post("/boxes/new", data={"csrf_token": t})
-    with app.app_context():
-        from giftstash.db import get_db
-        token = get_db().execute("SELECT token FROM boxes").fetchone()[0]
     client.post("/logout", data={"csrf_token": t})
     r = client.get(f"/b/{token}")
     assert f"next=/b/{token}" in r.headers["Location"]
     r = client.post("/login", data={"csrf_token": csrf(client), "username": "owner",
                                     "password": PASSWORD, "next": f"/b/{token}"})
     assert r.headers["Location"] == f"/b/{token}"
-    assert client.get(f"/b/{token}").headers["Location"].startswith("/boxes/")
+    assert client.get(f"/b/{token}").headers["Location"] == f"/gifts/{gift}"
 
 
 def test_login_ignores_offsite_next(app, client):
@@ -152,7 +237,7 @@ def test_full_flow(app, authed, monkeypatch):
     r = c.post("/gifts/new", data={
         "csrf_token": tok(c), "title": "Telescope", "recipient_id": ids["Ava"], "giver_id": ids["Ben"],
         "size_id": sizes["Big gift"], "status": "arrived", "price": "$129.99", "store": "Target",
-        "purchased_on": "2026-11-28", "box_id": "new", "location_id": "1",
+        "purchased_on": "2026-11-28", "location_id": "1",
         "receipts": (io.BytesIO(b"%PDF-1.4 test"), "receipt.pdf"),
     }, content_type="multipart/form-data")
     assert r.status_code == 302
@@ -160,6 +245,7 @@ def test_full_flow(app, authed, monkeypatch):
     page = c.get(gift_url).get_data(as_text=True)
     assert "Telescope" in page and "$129.99" in page and "receipt.pdf" in page
 
+    print_label(c, int(gift_url.rsplit("/", 1)[1]))
     with app.app_context():
         from giftstash.db import get_db
         db = get_db()

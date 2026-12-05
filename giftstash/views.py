@@ -1,4 +1,10 @@
-"""Gifts, boxes and receipts."""
+"""Gifts, labels and receipts.
+
+A label is one printed QR sticker. It belongs to a gift (stuck on that gift's
+shipping box) and is only created when you print it. Several gifts in one
+package can share a label. Labels live in the `boxes` table for historical
+reasons; `gifts.box_id` is the gift's label.
+"""
 import csv
 import io
 import secrets
@@ -26,7 +32,7 @@ RECEIPT_TYPES = {
 GIFT_SELECT = """
 SELECT g.*, r.name AS recipient, gv.name AS giver, s.name AS size, s.sort_order AS size_order,
        b.code AS box_code, b.token AS box_token,
-       COALESCE(bl.name, gl.name) AS location,
+       COALESCE(gl.name, bl.name) AS location,
        (SELECT COUNT(*) FROM receipts rc WHERE rc.gift_id = g.id) AS receipt_count
 FROM gifts g
 LEFT JOIN people r ON r.id = g.recipient_id
@@ -52,9 +58,10 @@ def lookups(season=None):
         "people": db.execute("SELECT * FROM people WHERE archived = 0 ORDER BY name").fetchall(),
         "sizes": db.execute("SELECT * FROM size_categories ORDER BY sort_order, name").fetchall(),
         "locations": db.execute("SELECT * FROM locations ORDER BY name").fetchall(),
-        "boxes": db.execute(
-            "SELECT b.*, l.name AS location FROM boxes b LEFT JOIN locations l ON l.id = b.location_id "
-            "WHERE b.season = ? ORDER BY b.code",
+        # Labels already on a gift, for "same label as..." in the gift form.
+        "labels": db.execute(
+            "SELECT b.id, b.code, COUNT(g.id) AS n, GROUP_CONCAT(g.title, ', ') AS titles FROM boxes b "
+            "LEFT JOIN gifts g ON g.box_id = b.id WHERE b.season = ? GROUP BY b.id ORDER BY b.code",
             (season,),
         ).fetchall(),
     }
@@ -108,11 +115,41 @@ def _gift_from_form(form):
     return data, errors
 
 
-def _resolve_box(form, season, location_id):
-    choice = form.get("box_id", "")
-    if choice == "new":
-        return create_box(season, location_id=location_id)
-    return _int_or_none(choice)
+def _label_gift_count(label_id, db=None):
+    db = db or get_db()
+    return db.execute("SELECT COUNT(*) FROM gifts WHERE box_id = ?", (label_id,)).fetchone()[0]
+
+
+def _resolve_label(form, gift=None):
+    """The gift form's "Label" choice: "" = its own label, or the id of a label to share."""
+    chosen = _int_or_none(form.get("label_id"))
+    if chosen and get_db().execute("SELECT 1 FROM boxes WHERE id = ?", (chosen,)).fetchone():
+        return chosen
+    # Its own label: keep the current one if no other gift shares it, else get a new one at print time.
+    if gift is not None and gift["box_id"] and _label_gift_count(gift["box_id"]) == 1:
+        return gift["box_id"]
+    return None
+
+
+def drop_label_if_empty(label_id):
+    """A label with no gift on it has nothing to show, so it goes. Caller commits."""
+    db = get_db()
+    if label_id and _label_gift_count(label_id, db) == 0:
+        db.execute("DELETE FROM boxes WHERE id = ?", (label_id,))
+
+
+def ensure_label(gift_id):
+    """Return the gift's label id, creating the label if it has none."""
+    db = get_db()
+    gift = db.execute("SELECT box_id, season, location_id FROM gifts WHERE id = ?", (gift_id,)).fetchone()
+    if gift is None:
+        abort(404)
+    if gift["box_id"]:
+        return gift["box_id"]
+    label_id = create_box(gift["season"], location_id=gift["location_id"])
+    db.execute("UPDATE gifts SET box_id = ? WHERE id = ?", (label_id, gift_id))
+    db.commit()
+    return label_id
 
 
 # --- gifts ----------------------------------------------------------------
@@ -126,15 +163,15 @@ def gifts():
         params.append(int(season))
     filters = {}
     for key, col in (("recipient", "g.recipient_id"), ("giver", "g.giver_id"),
-                     ("size", "g.size_id"), ("box", "g.box_id")):
+                     ("size", "g.size_id"), ("label", "g.box_id")):
         val = _int_or_none(request.args.get(key))
         if val is not None:
             where.append(f"{col} = ?")
             params.append(val)
             filters[key] = val
-    if request.args.get("box") == "none":
+    if request.args.get("label") == "none":
         where.append("g.box_id IS NULL")
-        filters["box"] = "none"
+        filters["label"] = "none"
     status = request.args.get("status")
     if status in STATUS_LABELS:
         where.append("g.status = ?")
@@ -150,7 +187,7 @@ def gifts():
         "newest": "g.created_at DESC",
         "price": "g.price_cents DESC",
         "purchased": "g.purchased_on DESC",
-        "box": "b.code, recipient",
+        "label": "b.code IS NULL, b.code, recipient",
         "status": "g.status, recipient",
     }.get(sort, "recipient COLLATE NOCASE, size_order, g.title")
     sql = GIFT_SELECT + (" WHERE " + " AND ".join(where) if where else "") + f" ORDER BY {order}"
@@ -169,7 +206,7 @@ def gift_new():
             for e in errors:
                 flash(e, "error")
             return render_template("gift_form.html", gift=data, form=request.form, **lookups())
-        data["box_id"] = _resolve_box(request.form, season, data["location_id"])
+        data["box_id"] = _resolve_label(request.form)
         stamp = now_iso()
         db = get_db()
         cols = list(data) + ["season", "created_at", "updated_at"]
@@ -184,7 +221,7 @@ def gift_new():
         if request.form.get("again"):
             return redirect(url_for("views.gift_new", **_carry_over(request.form)))
         return redirect(url_for("views.gift_detail", gift_id=gift_id))
-    # Pre-fill from query string (e.g. "add another to this box").
+    # Pre-fill from query string (e.g. "add another gift to this label").
     prefill = {k: request.args.get(k) for k in ("box_id", "recipient_id", "giver_id", "store",
                                                   "purchased_on", "order_number", "location_id")}
     prefill = {k: v for k, v in prefill.items() if v}
@@ -208,10 +245,24 @@ def _get_gift(gift_id):
 @bp.route("/gifts/<int:gift_id>")
 def gift_detail(gift_id):
     gift = _get_gift(gift_id)
-    receipts = get_db().execute(
+    db = get_db()
+    receipts = db.execute(
         "SELECT * FROM receipts WHERE gift_id = ? ORDER BY uploaded_at", (gift_id,)
     ).fetchall()
-    return render_template("gift_detail.html", gift=gift, receipts=receipts)
+    label = None
+    if gift["box_id"]:
+        label = db.execute("SELECT * FROM boxes WHERE id = ?", (gift["box_id"],)).fetchone()
+    shares = db.execute("SELECT id, title FROM gifts WHERE box_id = ? AND id != ? ORDER BY title",
+                        (gift["box_id"], gift_id)).fetchall() if label else []
+    return render_template("gift_detail.html", gift=gift, receipts=receipts, label=label, shares=shares)
+
+
+@bp.route("/gifts/<int:gift_id>/label", methods=["POST"])
+def gift_label(gift_id):
+    """Print this gift's label, creating it on first print."""
+    label_id = ensure_label(gift_id)
+    return redirect(url_for("labels.print_labels", box=label_id,
+                            back=url_for("views.gift_detail", gift_id=gift_id)))
 
 
 @bp.route("/gifts/<int:gift_id>/edit", methods=["GET", "POST"])
@@ -224,13 +275,15 @@ def gift_edit(gift_id):
                 flash(e, "error")
             return render_template("gift_form.html", gift=dict(gift) | data, form=request.form,
                                    **lookups(gift["season"]))
-        data["box_id"] = _resolve_box(request.form, gift["season"], data["location_id"])
+        data["box_id"] = _resolve_label(request.form, gift)
         data["updated_at"] = now_iso()
         db = get_db()
         db.execute(
             f"UPDATE gifts SET {', '.join(f'{k} = ?' for k in data)} WHERE id = ?",
             list(data.values()) + [gift_id],
         )
+        if gift["box_id"] != data["box_id"]:
+            drop_label_if_empty(gift["box_id"])
         db.commit()
         _save_receipts(gift_id)
         flash("Saved.", "ok")
@@ -258,6 +311,7 @@ def gift_delete(gift_id):
     for r in db.execute("SELECT stored_name FROM receipts WHERE gift_id = ?", (gift_id,)):
         (Path(current_app.config["RECEIPT_DIR"]) / r["stored_name"]).unlink(missing_ok=True)
     db.execute("DELETE FROM gifts WHERE id = ?", (gift_id,))
+    drop_label_if_empty(gift["box_id"])
     db.commit()
     flash(f"Deleted “{gift['title']}”.", "ok")
     return redirect(url_for("views.gifts"))
@@ -331,85 +385,58 @@ def receipt_delete(receipt_id):
     return redirect(url_for("views.gift_detail", gift_id=row["gift_id"]))
 
 
-# --- boxes ----------------------------------------------------------------
+# --- labels (one QR sticker per gift, sometimes shared) ---------------------
 
-BOX_SELECT = """
-SELECT b.*, l.name AS location,
-       COUNT(g.id) AS gift_count,
-       COALESCE(SUM(CASE WHEN g.status != 'idea' THEN g.price_cents END), 0) AS total_cents,
-       GROUP_CONCAT(DISTINCT p.name) AS recipients
+LABEL_SELECT = """
+SELECT b.*, COUNT(g.id) AS gift_count
 FROM boxes b
-LEFT JOIN locations l ON l.id = b.location_id
 LEFT JOIN gifts g ON g.box_id = b.id
-LEFT JOIN people p ON p.id = g.recipient_id
 """
 
 
-@bp.route("/boxes")
-def boxes():
-    season = request.args.get("season") or str(current_season())
-    where, params = "", []
-    if season != "all":
-        where, params = " WHERE b.season = ?", [int(season)]
-    rows = get_db().execute(BOX_SELECT + where + " GROUP BY b.id ORDER BY b.code", params).fetchall()
-    # lookups() also has a "boxes" key (for the gift form); this page's own list wins.
-    return render_template("boxes.html", **{**lookups(), "boxes": rows, "season": season})
-
-
-@bp.route("/boxes/new", methods=["POST"])
-def box_new():
-    box_id = create_box(current_season(), location_id=_int_or_none(request.form.get("location_id")),
-                        description=request.form.get("description", "").strip() or None)
-    flash("Box created. Print its label, then add gifts to it.", "ok")
-    return redirect(url_for("views.box_detail", box_id=box_id))
-
-
-def _get_box(box_id):
-    row = get_db().execute(BOX_SELECT + " WHERE b.id = ? GROUP BY b.id", (box_id,)).fetchone()
+def _get_label(label_id):
+    row = get_db().execute(LABEL_SELECT + " WHERE b.id = ? GROUP BY b.id", (label_id,)).fetchone()
     if row is None:
         abort(404)
     return row
 
 
-@bp.route("/boxes/<int:box_id>")
-def box_detail(box_id):
-    box = _get_box(box_id)
+@bp.route("/boxes")
+def boxes():
+    """Old address: boxes are labels now."""
+    return redirect(url_for("labels.index"), code=301)
+
+
+@bp.route("/labels/<int:label_id>")
+def label_detail(label_id):
+    label = _get_label(label_id)
     gifts = get_db().execute(GIFT_SELECT + " WHERE g.box_id = ? ORDER BY recipient, g.title",
-                             (box_id,)).fetchall()
-    return render_template("box_detail.html", box=box, gifts=gifts, **lookups(box["season"]))
+                             (label_id,)).fetchall()
+    return render_template("label_detail.html", label=label, gifts=gifts)
 
 
 @bp.route("/b/<token>")
-def box_by_token(token):
-    """Where the QR code on a box label points. Login is enforced before this runs."""
-    row = get_db().execute("SELECT id FROM boxes WHERE token = ?", (token,)).fetchone()
+def label_by_token(token):
+    """Where the QR code on a label points. Login is enforced before this runs."""
+    db = get_db()
+    row = db.execute("SELECT id FROM boxes WHERE token = ?", (token,)).fetchone()
     if row is None:
         abort(404)
-    return redirect(url_for("views.box_detail", box_id=row["id"]))
+    gifts = db.execute("SELECT id FROM gifts WHERE box_id = ? LIMIT 2", (row["id"],)).fetchall()
+    if len(gifts) == 1:
+        return redirect(url_for("views.gift_detail", gift_id=gifts[0]["id"]))
+    return redirect(url_for("views.label_detail", label_id=row["id"]))
 
 
-@bp.route("/boxes/<int:box_id>/edit", methods=["POST"])
-def box_edit(box_id):
-    _get_box(box_id)
+@bp.route("/labels/<int:label_id>/delete", methods=["POST"])
+def label_delete(label_id):
+    label = _get_label(label_id)
     db = get_db()
-    db.execute("UPDATE boxes SET location_id = ?, description = ? WHERE id = ?",
-               (_int_or_none(request.form.get("location_id")),
-                request.form.get("description", "").strip() or None, box_id))
+    db.execute("UPDATE gifts SET box_id = NULL WHERE box_id = ?", (label_id,))
+    db.execute("DELETE FROM boxes WHERE id = ?", (label_id,))
     db.commit()
-    flash("Box updated.", "ok")
-    return redirect(url_for("views.box_detail", box_id=box_id))
-
-
-@bp.route("/boxes/<int:box_id>/delete", methods=["POST"])
-def box_delete(box_id):
-    box = _get_box(box_id)
-    db = get_db()
-    db.execute("UPDATE gifts SET box_id = NULL, location_id = COALESCE(location_id, ?) WHERE box_id = ?",
-               (box["location_id"], box_id))
-    db.execute("DELETE FROM boxes WHERE id = ?", (box_id,))
-    db.commit()
-    flash(f"Deleted {box['code']}. Its gifts are still listed, just not in a box.", "ok")
-    return redirect(url_for("views.boxes"))
+    flash(f"Deleted label {label['code']}. A sticker that's already printed won't open anything now.", "ok")
+    return redirect(url_for("labels.index"))
 
 
 # --- export ---------------------------------------------------------------
@@ -425,7 +452,7 @@ def export_csv():
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["season", "gift", "for", "from", "status", "size", "price", "store", "order #",
-                "purchased", "return by", "box", "location", "tracking", "url", "notes", "receipts"])
+                "purchased", "return by", "label", "location", "tracking", "url", "notes", "receipts"])
     for r in rows:
         w.writerow([r["season"], r["title"], r["recipient"], r["giver"], STATUS_LABELS.get(r["status"]),
                     r["size"], format_money(r["price_cents"], symbol), r["store"], r["order_number"],

@@ -54,18 +54,27 @@ def demo_data(with_demo_login):
     people = {r["name"]: r["id"] for r in db.execute("SELECT id, name FROM people")}
     sizes = {r["name"]: r["id"] for r in db.execute("SELECT id, name FROM size_categories")}
     locs = [r["id"] for r in db.execute("SELECT id FROM locations")]
-    boxes = [create_box(season, location_id=random.choice(locs)) for _ in range(4)]
     statuses = ["ordered", "arrived", "arrived", "wrapped"]
+    shared = None
     for i, (title, to, frm, size, cents, store) in enumerate(GIFTS):
         bought = date(season, 11, 15) + timedelta(days=random.randint(0, 25))
         stamp = now_iso()
+        loc = random.choice(locs)
+        # Most arrived gifts have their own label; the two stocking stuffers for Ava share one.
+        label = None
+        if title in ("Fuzzy socks", "Lip balm trio"):
+            shared = shared or create_box(season, location_id=loc)
+            label = shared
+        elif statuses[i % 4] != "ordered" and i % 3:
+            label = create_box(season, location_id=loc)
         db.execute(
             """INSERT INTO gifts(season, title, recipient_id, giver_id, status, size_id, store, purchased_on,
-               price_cents, box_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+               price_cents, box_id, location_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (season, title, people[to], people[frm], statuses[i % 4], sizes.get(size), store,
-             bought.isoformat(), cents, boxes[i % len(boxes)], stamp, stamp),
+             bought.isoformat(), cents, label, loc, stamp, stamp),
         )
     db.execute("INSERT INTO gifts(season, title, recipient_id, status, price_cents, created_at, updated_at) "
                "VALUES (?, 'Roller skates', ?, 'idea', 4999, ?, ?)", (season, people["Cora"], now_iso(), now_iso()))
     db.commit()
-    click.echo(f"Added {len(GIFTS) + 1} sample gifts in {len(boxes)} boxes to {current_app.config['DATABASE']}")
+    labels = db.execute("SELECT COUNT(*) FROM boxes").fetchone()[0]
+    click.echo(f"Added {len(GIFTS) + 1} sample gifts and {labels} labels to {current_app.config['DATABASE']}")

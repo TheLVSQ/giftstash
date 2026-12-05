@@ -9,6 +9,10 @@
       <span class="muted">from</span> <strong>{{ gift.giver or '—' }}</strong></div>
   </div>
   <div class="actions">
+    <form method="post" action="{{ url_for('views.gift_label', gift_id=gift.id) }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="secondary">🖨 {{ 'Print label again' if label else 'Print label' }}</button>
+    </form>
     <a class="btn" href="{{ url_for('views.gift_edit', gift_id=gift.id) }}">Edit</a>
     <form method="post" action="{{ url_for('views.gift_delete', gift_id=gift.id) }}" data-confirm="Delete this gift and its receipts?" class="inline">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -25,7 +29,10 @@
       <dt>Bought at</dt><dd>{{ gift.store or '—' }}</dd>
       <dt>Bought on</dt><dd>{{ gift.purchased_on or '—' }}</dd>
       <dt>Order #</dt><dd>{{ gift.order_number or '—' }}</dd>
-      <dt>Box</dt><dd>{% if gift.box_code %}<a class="code" href="{{ url_for('views.box_detail', box_id=gift.box_id) }}">{{ gift.box_code }}</a>{% else %}—{% endif %}</dd>
+      <dt>Label</dt><dd>{% if label %}<a class="code" href="{{ url_for('views.label_detail', label_id=label.id) }}">{{ label.code }}</a>
+        <span class="small muted">{{ 'printed ' ~ label.label_printed_at[:10] if label.label_printed_at else 'not marked as printed' }}</span>
+        {% if shares %}<div class="small">Shared with {% for s in shares %}<a href="{{ url_for('views.gift_detail', gift_id=s.id) }}">{{ s.title }}</a>{{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}
+        {% else %}<span class="muted">None yet</span>{% endif %}</dd>
       <dt>Stored</dt><dd>{{ gift.location or '—' }}</dd>
       <dt>Return by</dt><dd>{{ gift.return_by or '—' }}</dd>
       <dt>Tracking #</dt><dd>{{ gift.tracking_number or '—' }}</dd>

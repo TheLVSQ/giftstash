@@ -3,7 +3,7 @@
 A private, self-hosted holiday gift tracker for one household.
 
 - **Track every gift**: who it's for, who it's from (great when the kids "give" to each other), where and when you bought it, the cost, gift size (stocking stuffer → big gift), status, order and tracking numbers, return-by date, notes and receipts.
-- **Hide gifts in plain sight**: keep gifts in their plain shipping boxes and stick a printed label on each. The label shows only a boring box code and a QR code. Scanning it opens that box in the app, after you sign in.
+- **Hide gifts in plain sight**: keep gifts in their plain shipping boxes and stick a printed label on each. The label shows only a boring code and a QR code. Scanning it opens that gift in the app, after you sign in.
 - **See the big picture**: a dashboard with spend per person vs budget, a fairness check by gift size, a giver → recipient matrix, spend by store and week, and what's still in transit.
 
 It's a small Flask + SQLite app with no external services, no tracking and no JavaScript frameworks.
@@ -39,8 +39,8 @@ Want to look around first? On an empty install, `uv run flask --app wsgi demo-da
 ## Printing labels
 
 1. Go to **Settings → Address for QR codes** and enter the address your phone uses to reach the app, such as `http://192.168.1.50:8000`. Don't use `localhost`: a phone can't open it.
-2. Add a gift and pick **Box → New box**, or create empty boxes on the **Boxes** page.
-3. Open **Labels**, tick the boxes, pick a label size and press **Preview & print**.
+2. Print a gift's label: press **Print label** on the gift's page, or open **Labels**, tick several gifts, pick a label size and press **Preview & print**. A gift gets its label the first time you print it.
+3. Stick the label on the gift's shipping box. Several gifts in one package? Edit the second gift and set **Label → Same label as …** so they share one label.
 4. In the print dialog (Chrome or Edge work best):
    - choose your label printer,
    - set the paper size to the label size (add a custom size in the printer driver if it isn't listed),
@@ -48,7 +48,9 @@ Want to look around first? On an empty install, `uv run flask --app wsgi demo-da
 
 Each label prints on its own page. The default size is 3 × 2 in; add your own sizes under **Settings → Label sizes** in inches or millimetres.
 
-What's on a label: the QR code and the box code (`BOX-007`). You can optionally add the storage spot, recipients' initials (kids can read these!) or an extra line of text such as "Household · Misc".
+Scanning a label opens its gift (or, for a shared label, the list of gifts on it) after you sign in.
+
+What's on a label: the QR code and the label code (`BOX-007`). You can optionally add the storage spot, recipients' initials (kids can read these!) or an extra line of text such as "Household · Misc".
 
 ## Privacy and security
 

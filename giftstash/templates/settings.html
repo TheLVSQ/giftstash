@@ -9,13 +9,13 @@
   <h2>General</h2>
   <div class="form-grid">
     <div><label>Current season (year)</label><input type="number" name="season" value="{{ settings.season }}" min="2000" max="2100" required>
-      <div class="field-help">New gifts and boxes go into this season. Past seasons stay in the history.</div></div>
+      <div class="field-help">New gifts and labels go into this season. Past seasons stay in the history.</div></div>
     <div><label>Currency symbol</label><input type="text" name="currency" value="{{ settings.currency }}" maxlength="3"></div>
     <div class="wide"><label>Address for QR codes</label>
       <input type="text" name="base_url" value="{{ settings.base_url }}" placeholder="{{ env_base_url or 'http://192.168.1.50:8000' }}">
       <div class="field-help">The address your phone uses to reach this app, e.g. <code>http://192.168.1.50:8000</code> or <code>https://gifts.example.com</code>. Leave blank to use {% if env_base_url %}the BASE_URL setting (<code>{{ env_base_url }}</code>){% else %}whatever address you're using right now{% endif %}. Printed labels keep the address they were printed with.</div></div>
-    <div><label>Box code prefix</label><input type="text" name="box_prefix" value="{{ settings.box_prefix }}" maxlength="6">
-      <div class="field-help">Boxes are numbered like <span class="code">{{ settings.box_prefix }}-001</span>. Pick something boring.</div></div>
+    <div><label>Label code prefix</label><input type="text" name="box_prefix" value="{{ settings.box_prefix }}" maxlength="6">
+      <div class="field-help">Labels are numbered like <span class="code">{{ settings.box_prefix }}-001</span>. Pick something boring.</div></div>
     <div><label>Sign-in page title</label><input type="text" name="login_title" value="{{ settings.login_title }}">
       <div class="field-help">What a curious kid sees after scanning a label.</div></div>
   </div>

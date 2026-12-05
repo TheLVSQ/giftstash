@@ -12,25 +12,11 @@ document.addEventListener("DOMContentLoaded", () => {
     el.addEventListener("change", () => el.form && el.form.submit());
   });
 
-  // Gift form: only show "store it where?" when there's no existing box.
-  const boxSelect = document.querySelector("select[name=box_id]");
-  const locField = document.getElementById("location-field");
-  if (boxSelect && locField) {
-    const sync = () => {
-      const v = boxSelect.value;
-      locField.hidden = !(v === "" || v === "new");
-      const lbl = locField.querySelector("label");
-      if (lbl) lbl.textContent = v === "new" ? "Where will the new box live?" : "Where is it stored?";
-    };
-    boxSelect.addEventListener("change", sync);
-    sync();
-  }
-
   // Label picker: select all / none.
   const all = document.getElementById("select-all");
   if (all) {
     all.addEventListener("change", () => {
-      document.querySelectorAll("input[name=box]").forEach((cb) => { cb.checked = all.checked; });
+      document.querySelectorAll("input[name=gift]").forEach((cb) => { cb.checked = all.checked; });
     });
   }
 

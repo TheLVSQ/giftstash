@@ -1,7 +1,9 @@
-"""Printable box labels with a QR code that opens the box in the app.
+"""Printable gift labels with a QR code that opens the gift in the app.
 
-The label never names a gift or a person by default: the QR holds only an
-opaque /b/<token> link, and scanning it asks for the owner's login.
+One label per gift (several gifts in one package can share one), created the
+first time it's printed. The label never names a gift or a person by default:
+the QR holds only an opaque /b/<token> link, and scanning it asks for the
+owner's login.
 """
 from urllib.parse import urlsplit
 
@@ -10,7 +12,8 @@ from flask import (Blueprint, current_app, flash, redirect, render_template,
                    request, url_for)
 from markupsafe import Markup
 
-from .db import get_db, get_settings, now_iso, set_setting
+from .auth import safe_next
+from .db import STATUS_LABELS, get_db, get_settings, now_iso, set_setting
 
 bp = Blueprint("labels", __name__)
 
@@ -37,17 +40,39 @@ def index():
     from .views import current_season
     season = current_season()
     db = get_db()
-    boxes = db.execute(
-        """SELECT b.*, l.name AS location, COUNT(g.id) AS gift_count
-           FROM boxes b LEFT JOIN locations l ON l.id = b.location_id
-           LEFT JOIN gifts g ON g.box_id = b.id
-           WHERE b.season = ? GROUP BY b.id ORDER BY b.code""",
+    # Every gift you might stick a label on (ideas aren't bought yet).
+    gifts = db.execute(
+        """SELECT g.id, g.title, g.status, p.name AS recipient, l.name AS location,
+                  b.id AS label_id, b.code, b.label_printed_at,
+                  (SELECT COUNT(*) FROM gifts o WHERE o.box_id = g.box_id) AS label_gifts
+           FROM gifts g
+           LEFT JOIN people p ON p.id = g.recipient_id
+           LEFT JOIN locations l ON l.id = g.location_id
+           LEFT JOIN boxes b ON b.id = g.box_id
+           WHERE g.season = ? AND g.status != 'idea'
+           ORDER BY b.label_printed_at IS NOT NULL, b.code IS NULL, b.code, p.name COLLATE NOCASE, g.title""",
         (season,),
     ).fetchall()
     sizes = db.execute("SELECT * FROM label_sizes ORDER BY is_default DESC, name").fetchall()
     url = base_url()
-    return render_template("labels.html", boxes=boxes, sizes=sizes, base_url=url,
+    return render_template("labels.html", gifts=gifts, sizes=sizes, base_url=url, STATUS_LABELS=STATUS_LABELS,
                            base_is_local=(urlsplit(url).hostname or "").lower() in LOCAL_HOSTS)
+
+
+PRINT_OPTIONS = ("size", "custom", "show_code", "show_location", "show_initials", "extra_text")
+
+
+@bp.route("/labels/prepare", methods=["POST"])
+def prepare():
+    """Labels page: make labels for the ticked gifts that don't have one yet, then show the sheet."""
+    from .views import ensure_label
+    ids = [int(i) for i in request.form.getlist("gift") if i.isdigit()]
+    if not ids:
+        flash("Tick at least one gift to print its label.", "error")
+        return redirect(url_for("labels.index"))
+    label_ids = list(dict.fromkeys(ensure_label(i) for i in ids))  # shared labels print once
+    opts = {k: request.form.get(k) for k in PRINT_OPTIONS if request.form.get(k)}
+    return redirect(url_for("labels.print_labels", box=label_ids, back=url_for("labels.index"), **opts))
 
 
 def _layout(size, code_len=7):
@@ -75,7 +100,7 @@ def print_labels():
     db = get_db()
     ids = [int(i) for i in request.args.getlist("box") if i.isdigit()]
     if not ids:
-        flash("Pick at least one box to print.", "error")
+        flash("Pick at least one label to print.", "error")
         return redirect(url_for("labels.index"))
     size_id = request.args.get("size", "")
     size = None
@@ -101,9 +126,11 @@ def print_labels():
 
     placeholders = ",".join("?" * len(ids))
     rows = db.execute(
-        f"""SELECT b.*, l.name AS location FROM boxes b
-            LEFT JOIN locations l ON l.id = b.location_id
-            WHERE b.id IN ({placeholders}) ORDER BY b.code""",
+        f"""SELECT b.*, COALESCE(
+                  (SELECT GROUP_CONCAT(DISTINCT l.name) FROM gifts g JOIN locations l ON l.id = g.location_id
+                   WHERE g.box_id = b.id),
+                  (SELECT name FROM locations WHERE id = b.location_id)) AS location
+            FROM boxes b WHERE b.id IN ({placeholders}) ORDER BY b.code""",
         ids,
     ).fetchall()
     labels = []
@@ -120,8 +147,9 @@ def print_labels():
 
     url = base_url()
     return render_template(
-        "labels_print.html", labels=labels, layout=_layout(size, max(len(b["code"]) for b in rows) if rows else 7), size=size, opts=opts,
-        base_is_local=(urlsplit(url).hostname or "").lower() in LOCAL_HOSTS, base_url=url,
+        "labels_print.html", labels=labels, layout=_layout(size, max(len(b["code"]) for b in rows) if rows else 7),
+        size=size, opts=opts, base_url=url, back=safe_next(request.args.get("back")) or url_for("labels.index"),
+        base_is_local=(urlsplit(url).hostname or "").lower() in LOCAL_HOSTS,
     )
 
 
@@ -133,4 +161,4 @@ def mark_printed():
         db.executemany("UPDATE boxes SET label_printed_at = ? WHERE id = ?", [(now_iso(), i) for i in ids])
         db.commit()
         flash(f"Marked {len(ids)} label(s) as printed.", "ok")
-    return redirect(url_for("views.boxes"))
+    return redirect(safe_next(request.form.get("back")) or url_for("labels.index"))

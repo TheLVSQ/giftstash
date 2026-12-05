@@ -116,10 +116,6 @@ def index():
            WHERE g.season = ? AND g.status = 'ordered' ORDER BY g.purchased_on""",
         (season,),
     ).fetchall()
-    loose = db.execute(
-        "SELECT COUNT(*) FROM gifts WHERE season = ? AND box_id IS NULL AND status IN ('arrived','wrapped')",
-        (season,),
-    ).fetchone()[0]
     unprinted = db.execute(
         "SELECT COUNT(*) FROM boxes WHERE season = ? AND label_printed_at IS NULL", (season,)
     ).fetchone()[0]
@@ -134,7 +130,6 @@ def index():
         "ideas_cents": sum(price(g) for g in ideas),
         "budget": budget_total,
         "remaining": budget_total - total if budget_total else None,
-        "loose": loose,
         "unprinted": unprinted,
     }
     days_left = (date(season, 12, 25) - today).days

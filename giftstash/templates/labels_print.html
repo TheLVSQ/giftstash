@@ -46,10 +46,11 @@
         <div class="muted small">QR codes point to <code>{{ base_url }}/b/…</code></div>
       </div>
       <div class="actions">
-        <a class="btn secondary" href="{{ url_for('labels.index') }}">← Back</a>
+        <a class="btn secondary" href="{{ back }}">← Back</a>
         <button id="print-now" type="button">🖨 Print</button>
         <form method="post" action="{{ url_for('labels.mark_printed') }}" class="inline">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="back" value="{{ back }}">
           {% for l in labels %}<input type="hidden" name="box" value="{{ l.box.id }}">{% endfor %}
           <button type="submit" class="secondary">Mark as printed</button>
         </form>

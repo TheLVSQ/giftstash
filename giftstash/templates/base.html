@@ -17,8 +17,7 @@
     {% set ep = request.endpoint or '' %}
     <a href="{{ url_for('dashboard.index') }}" class="{{ 'active' if ep == 'dashboard.index' }}">Dashboard</a>
     <a href="{{ url_for('views.gifts') }}" class="{{ 'active' if ep.startswith('views.gift') }}">Gifts</a>
-    <a href="{{ url_for('views.boxes') }}" class="{{ 'active' if ep.startswith('views.box') }}">Boxes</a>
-    <a href="{{ url_for('labels.index') }}" class="{{ 'active' if ep.startswith('labels.') }}">Labels</a>
+    <a href="{{ url_for('labels.index') }}" class="{{ 'active' if ep.startswith('labels.') or ep.startswith('views.label') }}">Labels</a>
     <a href="{{ url_for('admin.people') }}" class="{{ 'active' if ep == 'admin.people' }}">People</a>
     <a href="{{ url_for('admin.settings') }}" class="{{ 'active' if ep == 'admin.settings' }}">Settings</a>
   </nav>

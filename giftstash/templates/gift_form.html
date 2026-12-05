@@ -37,14 +37,19 @@
     <div><label for="order_number">Order #</label>
       <input id="order_number" name="order_number" type="text" value="{{ gift.order_number or '' }}"></div>
 
-    <div><label for="box_id">Box</label>
-      <select id="box_id" name="box_id">
-        <option value="">Not in a box</option>
-        <option value="new">+ New box (gets a new label)</option>
-        {% for b in boxes %}<option value="{{ b.id }}" {{ 'selected' if gift.box_id is not none and gift.box_id|string == b.id|string }}>{{ b.code }}{% if b.location %} · {{ b.location }}{% endif %}{% if b.description %} · {{ b.description }}{% endif %}</option>{% endfor %}
+    {# A label only this gift uses is "its own"; any other label can be shared. #}
+    {% set cur = (gift.box_id or '')|string %}
+    {% set choices = [] %}
+    {% for l in labels %}{% if not (editing and l.id|string == cur and l.n == 1) %}{% set _ = choices.append(l) %}{% endif %}{% endfor %}
+    {% if choices %}
+    <div><label for="label_id">Label</label>
+      <select id="label_id" name="label_id">
+        <option value="">Its own label</option>
+        {% for l in choices %}<option value="{{ l.id }}" {{ 'selected' if l.id|string == cur }}>Same label as {{ l.code }} · {{ (l.titles or 'no gift yet')|truncate(40, True) }}</option>{% endfor %}
       </select>
-      <div class="field-help">Store it in its shipping box? Pick "New box" and print a label.</div></div>
-    <div id="location-field"><label for="location_id">Where is it stored?</label>
+      <div class="field-help">Several gifts in one package? Put them on one label.</div></div>
+    {% endif %}
+    <div><label for="location_id">Where is it stored?</label>
       <select id="location_id" name="location_id">{{ options(locations, gift.location_id, "Choose…") }}</select></div>
     <div><label for="return_by">Return by</label>
       <input id="return_by" name="return_by" type="date" value="{{ gift.return_by or '' }}"></div>
