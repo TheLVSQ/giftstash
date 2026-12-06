@@ -27,13 +27,17 @@
   .label .line { font-size: {{ layout.small_font }}{{ u }}; line-height: 1.2; margin-top: {{ layout.small_font * 0.4 }}{{ u }};
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
   .toolbar { max-width: 900px; }
+  .label-tools-box { max-width: {{ [layout.w, 4 if u == 'in' else 100]|max }}{{ u }}; margin-top: .4rem; }
+  .label-tools-box summary { cursor: pointer; color: var(--green); font-weight: 600; padding: .2rem 0; }
+  .label-tools-box .label-image { margin-top: .4rem; width: 100%; }
   @media print {
     body { background: #fff; margin: 0; }
     .no-print { display: none !important; }
     main { padding: 0; max-width: none; }
     .sheet { display: block; padding: 0; gap: 0; }
-    .label { outline: none; page-break-after: always; break-after: page; }
-    .label:last-child { page-break-after: auto; break-after: auto; }
+    .label { outline: none; }
+    .label-item { page-break-after: always; break-after: page; }
+    .label-item:last-child { page-break-after: auto; break-after: auto; }
   }
 </style>
 </head>
@@ -68,14 +72,31 @@
 
   <div class="sheet">
     {% for l in labels %}
+    <div class="label-item">
     <div class="label">
       <div class="qr">{{ l.qr }}</div>
       <div class="text">
         {% if opts.label_show_code == '1' %}<div class="code">{{ l.box.code }}</div>{% endif %}
-        {% if opts.label_show_location == '1' and l.box.location %}<div class="line">{{ l.box.location }}</div>{% endif %}
+        {% if opts.label_show_location == '1' and l.location %}<div class="line">{{ l.location }}</div>{% endif %}
         {% if opts.label_show_initials == '1' and l.initials %}<div class="line">{{ l.initials }}</div>{% endif %}
         {% if opts.label_extra_text %}<div class="line">{{ opts.label_extra_text }}</div>{% endif %}
       </div>
+    </div>
+    {# For printers that only print from their own phone app. Not printed. #}
+    <details class="no-print label-tools-box">
+      <summary class="small">Use a printer app</summary>
+      <div class="label-tools">
+        <input type="text" readonly value="{{ l.url }}" aria-label="QR link for {{ l.box.code }}">
+        <button type="button" class="secondary small" data-copy="{{ l.url }}">Copy link</button>
+        <button type="button" class="secondary small" data-copy="{{ l.box.code }}">Copy code</button>
+        <button type="button" class="secondary small" data-share="{{ url_for('labels.label_image', label_id=l.box.id, size=size.id) }}" data-name="{{ l.box.code }}.png" hidden>Share image</button>
+        <span class="copied" role="status"></span>
+      </div>
+      <p class="small muted">In the printer app, paste the link into a QR code and the code into a text box. Or use the picture below (press and hold it to save or share).</p>
+      <img class="label-image" loading="lazy" src="{{ url_for('labels.label_image', label_id=l.box.id, size=size.id) }}"
+           alt="Label {{ l.box.code }} as a picture" width="{{ (layout.w * (300 if layout.unit == 'in' else 300 / 25.4))|round|int }}"
+           height="{{ (layout.h * (300 if layout.unit == 'in' else 300 / 25.4))|round|int }}">
+    </details>
     </div>
     {% endfor %}
   </div>

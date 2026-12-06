@@ -73,6 +73,7 @@ label { display: block; font-size: .85rem; font-weight: 600; margin-bottom: .2re
 input[type=text], input[type=password], input[type=number], input[type=date], input[type=url],
 input[type=search], select, textarea {
   width: 100%; padding: .5rem .6rem; border: 1px solid #cfc9bc; border-radius: 7px; font: inherit; background: #fff;
+  font-size: 16px; /* below 16px iPhone Safari zooms in on every tap */
 }
 textarea { min-height: 80px; }
 input:focus, select:focus, textarea:focus { outline: 2px solid #9fd0b4; border-color: var(--green); }
@@ -141,6 +142,26 @@ td.empty { color: #c4bfb3; }
 .receipt-list li { display: flex; justify-content: space-between; align-items: center; padding: .4rem 0; border-bottom: 1px solid var(--line); gap: .5rem; }
 .receipt-thumb { max-width: 100%; max-height: 360px; border: 1px solid var(--line); border-radius: 6px; margin-top: .5rem; }
 
+/* label sizes (Settings) and "Add a size" (Labels) */
+.size-list { display: grid; gap: .75rem; }
+.size-row { display: grid; grid-template-columns: 2fr 1fr 1fr 90px auto; gap: .5rem .75rem; align-items: end;
+  padding-bottom: .75rem; border-bottom: 1px solid var(--line); }
+.size-row.new { border-bottom: none; background: #faf9f6; padding: .6rem; border-radius: 8px; }
+.size-flags { display: flex; gap: 1rem; padding-bottom: .55rem; }
+.size-flags .checkbox { margin: 0; white-space: nowrap; }
+details.add-size { margin: -.25rem 0 1rem; }
+details.add-size summary { cursor: pointer; color: var(--green); font-weight: 600; font-size: .9rem; padding: .35rem 0; }
+.add-size-grid { display: grid; grid-template-columns: 1fr 1fr 90px; gap: .5rem .75rem; margin-top: .4rem; }
+.add-size-grid .wide { grid-column: 1 / -1; }
+.print-bar { display: none; }
+
+/* per-label tools on the print sheet (copy, image) */
+.label-item { display: flex; flex-direction: column; gap: .4rem; }
+.label-tools { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; max-width: 100%; }
+.label-tools input { font-family: ui-monospace, Menlo, monospace; font-size: 13px; padding: .3rem .45rem; flex: 1 1 100%; }
+.label-tools .copied { color: var(--green); font-size: .8rem; font-weight: 600; }
+.label-image { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+
 /* auth pages */
 .auth { max-width: 380px; margin: 12vh auto; }
 .auth .card { padding: 1.5rem; }
@@ -155,4 +176,12 @@ td.empty { color: #c4bfb3; }
   .topbar .season { margin-left: auto; }
   .kv { grid-template-columns: 110px 1fr; }
   .hide-sm { display: none; }
+  .size-row { grid-template-columns: 1fr 1fr 80px; }
+  .size-row .size-name, .size-row .size-flags { grid-column: 1 / -1; }
+  .size-row .size-flags { padding-bottom: 0; }
+  .print-bar { display: flex; position: sticky; bottom: 0; z-index: 5; margin: 1rem -.75rem 0; padding: .6rem .75rem;
+    padding-bottom: calc(.6rem + env(safe-area-inset-bottom)); align-items: center; justify-content: space-between; gap: .75rem;
+    background: rgba(246, 244, 239, .96); border-top: 1px solid var(--line); }
+  .btn, button { min-height: 40px; }
+  .btn.small, button.small, button.link { min-height: 0; }
 }

@@ -14,7 +14,7 @@
 {% endif %}
 
 {% if gifts %}
-<form method="post" action="{{ url_for('labels.prepare') }}">
+<form method="post" action="{{ url_for('labels.prepare') }}" id="print-form">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="custom" value="1">
   <div class="grid two">
@@ -26,7 +26,7 @@
         <tbody>
         {% for g in gifts %}
         <tr>
-          <td><input type="checkbox" name="gift" value="{{ g.id }}" aria-label="{{ g.title }}"></td>
+          <td><input type="checkbox" name="gift" value="{{ g.id }}" aria-label="{{ g.title }}" {{ 'checked' if g.id|string in ticked }}></td>
           <td><a href="{{ url_for('views.gift_detail', gift_id=g.id) }}">{{ g.title }}</a>
             <div class="small muted">{{ STATUS_LABELS[g.status] }}{% if g.location %} · {{ g.location }}{% endif %}</div></td>
           <td>{{ g.recipient or '—' }}</td>
@@ -40,13 +40,23 @@
       </table>
       <p class="small muted">Gifts on a shared label print one label between them. Ideas aren't listed until you buy them.</p>
     </div>
-    <div class="card">
+    <div class="card" id="print">
       <h2>Print</h2>
       <p><label for="size">Label size</label>
         <select id="size" name="size">
-          {% for s in sizes %}<option value="{{ s.id }}">{{ s.name }} ({{ s.width|round(2) }} × {{ s.height|round(2) }} {{ s.unit }})</option>{% endfor %}
-        </select>
-        <span class="field-help">Add sizes in <a href="{{ url_for('admin.settings') }}#label_sizes">Settings</a>.</span></p>
+          {% for s in sizes %}<option value="{{ s.id }}" {{ 'selected' if s.id|string == chosen_size }}>{% set dims = '%g × %g %s'|format(s.width, s.height, s.unit) %}{{ s.name }}{% if s.name != dims %} ({{ dims }}){% endif %}</option>{% endfor %}
+        </select></p>
+      <details class="add-size" {{ 'open' if not sizes }}>
+        <summary>+ Add a size</summary>
+        <div class="add-size-grid">
+          <div><label for="size_width">Width</label><input id="size_width" type="text" inputmode="decimal" name="size_width" placeholder="3"></div>
+          <div><label for="size_height">Height</label><input id="size_height" type="text" inputmode="decimal" name="size_height" placeholder="2"></div>
+          <div><label for="size_unit">Unit</label><select id="size_unit" name="size_unit"><option value="in">in</option><option value="mm">mm</option></select></div>
+          <div class="wide"><label for="size_name">Name <span class="muted small">(optional)</span></label><input id="size_name" type="text" name="size_name" maxlength="40" placeholder="e.g. Brother 62 mm"></div>
+        </div>
+        <div class="actions"><button type="submit" class="secondary" formaction="{{ url_for('labels.add_size') }}">Add size</button>
+          <a class="small" href="{{ url_for('admin.settings') }}#label_sizes">Edit or delete sizes</a></div>
+      </details>
       <h3>Print on the label</h3>
       <label class="checkbox"><input type="checkbox" name="show_code" value="1" {{ 'checked' if settings.label_show_code == '1' }}> Label code (e.g. <span class="code">{{ settings.box_prefix }}-001</span>)</label>
       <label class="checkbox"><input type="checkbox" name="show_location" value="1" {{ 'checked' if settings.label_show_location == '1' }}> Storage spot</label>
@@ -55,6 +65,11 @@
         <input id="extra_text" type="text" name="extra_text" maxlength="60" value="{{ settings.label_extra_text }}" placeholder="e.g. Household · Misc"></p>
       <div class="actions"><button type="submit">Preview &amp; print</button></div>
     </div>
+  </div>
+  {# Phones: the gift list is long, so keep a print button on screen. #}
+  <div class="print-bar">
+    <span id="tick-count" class="small">Tick the gifts to print</span>
+    <button type="submit">Preview &amp; print</button>
   </div>
 </form>
 {% else %}

@@ -71,7 +71,7 @@ def test_setup_locked_after_owner_exists(app, client):
 
 @pytest.mark.parametrize("path", ["/", "/gifts", "/gifts/new", "/boxes", "/labels", "/people",
                                   "/settings", "/export/gifts.csv", "/receipts/1", "/b/sometoken",
-                                  "/labels/print?box=1", "/labels/1", "/gifts/1"])
+                                  "/labels/print?box=1", "/labels/1", "/gifts/1", "/labels/1/image.png"])
 def test_every_page_needs_login(app, client, path):
     setup_owner(app, client)
     client.post("/logout", data={"csrf_token": tok(client)})
@@ -283,6 +283,76 @@ def test_full_flow(app, authed, monkeypatch):
     # CSV export
     csv_text = c.get("/export/gifts.csv").get_data(as_text=True)
     assert "Telescope" in csv_text and "$129.99" in csv_text
+
+
+# --- printer apps: copy + picture, and label sizes on a phone -------------------
+
+def png_size(data):
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+
+
+def size_id(app, name):
+    with app.app_context():
+        from giftstash.db import get_db
+        return get_db().execute("SELECT id FROM label_sizes WHERE name = ?", (name,)).fetchone()[0]
+
+
+def test_label_image_is_a_300dpi_png_of_the_right_size(app, authed, monkeypatch):
+    from giftstash import label_image
+    encoded = []
+    real_make = label_image.segno.make
+    monkeypatch.setattr(label_image.segno, "make", lambda data, **kw: encoded.append(data) or real_make(data, **kw))
+    label = print_label(authed, add_gift(authed, "Kite"))
+    token = label_rows(app)[0]["token"]
+    for name, dims in (("3 × 2 in", (900, 600)), ("4 × 6 in (shipping)", (1200, 1800)), ("62 × 29 mm", (732, 343))):
+        r = authed.get(f"/labels/{label}/image.png?size={size_id(app, name)}")
+        assert r.status_code == 200 and r.mimetype == "image/png"
+        assert png_size(r.data) == dims, name
+    assert encoded and all(e.endswith(f"/b/{token}") for e in encoded)
+    assert authed.get("/labels/999/image.png").status_code == 404
+
+
+def test_print_sheet_has_copy_tools_and_one_page_per_label(app, authed):
+    a, b = add_gift(authed, "Kite"), add_gift(authed, "Ball")
+    la, lb = print_label(authed, a), print_label(authed, b)
+    html = authed.get(f"/labels/print?box={la}&box={lb}").get_data(as_text=True)
+    assert html.count('class="label-item"') == 2
+    assert 'data-copy="BOX-001"' in html and f"/labels/{la}/image.png" in html
+    # The copy tools are screen-only; the printed sheet still shows no gift.
+    sheet = html.split('class="sheet"')[1]
+    assert "Kite" not in sheet and "Ball" not in sheet
+
+
+def test_add_label_size_from_labels_page(app, authed):
+    gift = add_gift(authed, "Kite")
+    r = authed.post("/labels/sizes", data={"csrf_token": tok(authed), "size_width": "50", "size_height": "30",
+                                           "size_unit": "mm", "gift": [gift]})
+    assert r.status_code == 302
+    new_id = size_id(app, "50 × 30 mm")
+    assert f"size={new_id}" in r.headers["Location"] and f"gift={gift}" in r.headers["Location"]
+    page = authed.get(r.headers["Location"].split("#")[0]).get_data(as_text=True)
+    assert f'value="{new_id}" selected' in page and f'value="{gift}" aria-label="Kite" checked' in page
+    # Nonsense sizes are refused with a message, nothing added.
+    for w, h, unit in (("abc", "2", "in"), ("0.1", "2", "in"), ("3", "2", "mm")):
+        authed.post("/labels/sizes", data={"csrf_token": tok(authed), "size_width": w, "size_height": h,
+                                           "size_unit": unit}, follow_redirects=True)
+    with app.app_context():
+        from giftstash.db import get_db
+        assert get_db().execute("SELECT COUNT(*) FROM label_sizes").fetchone()[0] == 5
+
+
+def test_settings_label_sizes_still_save(app, authed):
+    sid = size_id(app, "3 × 2 in")
+    authed.post("/settings", data={"csrf_token": tok(authed), "section": "label_sizes",
+                                   f"lname_{sid}": "Shelf", f"lwidth_{sid}": "3.5", f"lheight_{sid}": "2",
+                                   f"lunit_{sid}": "in", "default": str(sid),
+                                   "new_width": "2", "new_height": "1", "new_unit": "in", "new_name": ""})
+    with app.app_context():
+        from giftstash.db import get_db
+        db = get_db()
+        assert tuple(db.execute("SELECT name, width FROM label_sizes WHERE id = ?", (sid,)).fetchone()) == ("Shelf", 3.5)
+        assert db.execute("SELECT 1 FROM label_sizes WHERE name = '2 × 1 in'").fetchone()
 
 
 def test_money_parsing():

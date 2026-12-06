@@ -8,12 +8,12 @@ owner's login.
 from urllib.parse import urlsplit
 
 import segno
-from flask import (Blueprint, current_app, flash, redirect, render_template,
-                   request, url_for)
+from flask import (Blueprint, Response, abort, current_app, flash, redirect,
+                   render_template, request, url_for)
 from markupsafe import Markup
 
 from .auth import safe_next
-from .db import STATUS_LABELS, get_db, get_settings, now_iso, set_setting
+from .db import STATUS_LABELS, add_label_size, get_db, get_settings, now_iso, set_setting
 
 bp = Blueprint("labels", __name__)
 
@@ -56,7 +56,23 @@ def index():
     sizes = db.execute("SELECT * FROM label_sizes ORDER BY is_default DESC, name").fetchall()
     url = base_url()
     return render_template("labels.html", gifts=gifts, sizes=sizes, base_url=url, STATUS_LABELS=STATUS_LABELS,
+                           chosen_size=request.args.get("size", ""), ticked=request.args.getlist("gift"),
                            base_is_local=(urlsplit(url).hostname or "").lower() in LOCAL_HOSTS)
+
+
+@bp.route("/labels/sizes", methods=["POST"])
+def add_size():
+    """"Add a size" on the Labels page. Keeps the ticked gifts and selects the new size."""
+    ticked = [i for i in request.form.getlist("gift") if i.isdigit()]
+    try:
+        size_id = add_label_size(request.form.get("size_width", ""), request.form.get("size_height", ""),
+                                 request.form.get("size_unit"), request.form.get("size_name", ""))
+    except ValueError as e:
+        flash(str(e), "error")
+        return redirect(url_for("labels.index", gift=ticked) + "#print")
+    get_db().commit()
+    flash("Label size added.", "ok")
+    return redirect(url_for("labels.index", size=size_id, gift=ticked) + "#print")
 
 
 PRINT_OPTIONS = ("size", "custom", "show_code", "show_location", "show_initials", "extra_text")
@@ -95,19 +111,61 @@ def _layout(size, code_len=7):
     }
 
 
+OPTION_KEYS = ("label_show_code", "label_show_location", "label_show_initials", "label_extra_text")
+
+
+def _pick_size(size_id):
+    db = get_db()
+    size = None
+    if str(size_id or "").isdigit():
+        size = db.execute("SELECT * FROM label_sizes WHERE id = ?", (int(size_id),)).fetchone()
+    return size or db.execute("SELECT * FROM label_sizes ORDER BY is_default DESC, id LIMIT 1").fetchone()
+
+
+def _label_rows(ids, opts):
+    """Everything that goes on each label: code, QR link, and the optional lines."""
+    db = get_db()
+    placeholders = ",".join("?" * len(ids))
+    rows = db.execute(
+        f"""SELECT b.*, (SELECT name FROM locations WHERE id = b.location_id) AS label_location
+            FROM boxes b WHERE b.id IN ({placeholders}) ORDER BY b.code""",
+        ids,
+    ).fetchall()
+    labels = []
+    for b in rows:
+        # Where its gifts are stored (a shared label can span two spots).
+        spots = [r["name"] for r in db.execute(
+            "SELECT DISTINCT l.name FROM gifts g JOIN locations l ON l.id = g.location_id "
+            "WHERE g.box_id = ? ORDER BY l.name", (b["id"],))]
+        location = ", ".join(spots) or b["label_location"]
+        initials = ""
+        if opts["label_show_initials"] == "1":
+            names = db.execute(
+                "SELECT DISTINCT p.name FROM gifts g JOIN people p ON p.id = g.recipient_id "
+                "WHERE g.box_id = ? ORDER BY p.name", (b["id"],)
+            ).fetchall()
+            initials = " · ".join(n["name"][0].upper() for n in names)
+        lines = []  # (text, kind) in print order
+        if opts["label_show_code"] == "1":
+            lines.append((b["code"], "code"))
+        if opts["label_show_location"] == "1" and location:
+            lines.append((location, "small"))
+        if opts["label_show_initials"] == "1" and initials:
+            lines.append((initials, "small"))
+        if opts["label_extra_text"]:
+            lines.append((opts["label_extra_text"], "small"))
+        labels.append({"box": b, "url": box_url(b["token"]), "location": location, "initials": initials,
+                       "lines": lines})
+    return labels
+
+
 @bp.route("/labels/print")
 def print_labels():
-    db = get_db()
     ids = [int(i) for i in request.args.getlist("box") if i.isdigit()]
     if not ids:
         flash("Pick at least one label to print.", "error")
         return redirect(url_for("labels.index"))
-    size_id = request.args.get("size", "")
-    size = None
-    if size_id.isdigit():
-        size = db.execute("SELECT * FROM label_sizes WHERE id = ?", (int(size_id),)).fetchone()
-    if size is None:
-        size = db.execute("SELECT * FROM label_sizes ORDER BY is_default DESC, id LIMIT 1").fetchone()
+    size = _pick_size(request.args.get("size"))
 
     settings = get_settings()
     if request.args.get("custom") == "1":
@@ -117,40 +175,37 @@ def print_labels():
             "label_show_initials": "1" if request.args.get("show_initials") else "0",
             "label_extra_text": request.args.get("extra_text", "").strip()[:60],
         }
-        for k, v in opts.items():  # remember the choice for next time
+        for k, v in opts.items():  # remember the choice for next time (the image route reads it too)
             if settings.get(k) != v:
                 set_setting(k, v)
     else:
-        opts = {k: settings.get(k, "") for k in ("label_show_code", "label_show_location",
-                                                  "label_show_initials", "label_extra_text")}
+        opts = {k: settings.get(k, "") for k in OPTION_KEYS}
 
-    placeholders = ",".join("?" * len(ids))
-    rows = db.execute(
-        f"""SELECT b.*, COALESCE(
-                  (SELECT GROUP_CONCAT(DISTINCT l.name) FROM gifts g JOIN locations l ON l.id = g.location_id
-                   WHERE g.box_id = b.id),
-                  (SELECT name FROM locations WHERE id = b.location_id)) AS location
-            FROM boxes b WHERE b.id IN ({placeholders}) ORDER BY b.code""",
-        ids,
-    ).fetchall()
-    labels = []
-    for b in rows:
-        initials = ""
-        if opts["label_show_initials"] == "1":
-            names = db.execute(
-                "SELECT DISTINCT p.name FROM gifts g JOIN people p ON p.id = g.recipient_id "
-                "WHERE g.box_id = ? ORDER BY p.name", (b["id"],)
-            ).fetchall()
-            initials = " · ".join(n["name"][0].upper() for n in names)
-        url = box_url(b["token"])
-        labels.append({"box": b, "url": url, "qr": qr_svg(url), "initials": initials})
-
+    labels = _label_rows(ids, opts)
+    for lab in labels:
+        lab["qr"] = qr_svg(lab["url"])
     url = base_url()
     return render_template(
-        "labels_print.html", labels=labels, layout=_layout(size, max(len(b["code"]) for b in rows) if rows else 7),
+        "labels_print.html", labels=labels,
+        layout=_layout(size, max(len(lab["box"]["code"]) for lab in labels) if labels else 7),
         size=size, opts=opts, base_url=url, back=safe_next(request.args.get("back")) or url_for("labels.index"),
         base_is_local=(urlsplit(url).hostname or "").lower() in LOCAL_HOSTS,
     )
+
+
+@bp.route("/labels/<int:label_id>/image.png")
+def label_image(label_id):
+    """The whole label as a 300 dpi PNG, for printer apps that print a picture."""
+    from .label_image import render_png
+    settings = get_settings()
+    labels = _label_rows([label_id], {k: settings.get(k, "") for k in OPTION_KEYS})
+    if not labels:
+        abort(404)
+    size = _pick_size(request.args.get("size"))
+    png = render_png(labels[0], size, _layout(size, len(labels[0]["box"]["code"])))
+    resp = Response(png, mimetype="image/png")
+    resp.headers["Content-Disposition"] = f'inline; filename="{labels[0]["box"]["code"]}.png"'
+    return resp
 
 
 @bp.route("/labels/printed", methods=["POST"])

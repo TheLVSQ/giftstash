@@ -204,6 +204,32 @@ def create_box(season, location_id=None, description=None):
     return cur.lastrowid
 
 
+# --- label sizes ----------------------------------------------------------
+
+LABEL_SIZE_LIMITS = {"in": (0.5, 12.0), "mm": (12.0, 300.0)}
+
+
+def parse_label_size(width, height, unit):
+    """(w, h, unit) from form text, or raise ValueError with a message for the user."""
+    unit = unit if unit in LABEL_SIZE_LIMITS else "in"
+    try:
+        w, h = float(str(width).strip()), float(str(height).strip())
+    except ValueError:
+        raise ValueError("Label width and height must be numbers, like 3 or 2.25.") from None
+    lo, hi = LABEL_SIZE_LIMITS[unit]
+    if not (lo <= w <= hi and lo <= h <= hi):
+        raise ValueError(f"Label width and height must be between {lo:g} and {hi:g} {unit}.")
+    return w, h, unit
+
+
+def add_label_size(width, height, unit, name=""):
+    """Insert a label size; returns its id. Raises ValueError (message for the user). Caller commits."""
+    w, h, unit = parse_label_size(width, height, unit)
+    name = (name or "").strip()[:40] or f"{w:g} × {h:g} {unit}"
+    return get_db().execute("INSERT INTO label_sizes(name, width, height, unit) VALUES (?, ?, ?, ?)",
+                            (name, w, h, unit)).lastrowid
+
+
 # --- money ----------------------------------------------------------------
 
 def parse_money(text):

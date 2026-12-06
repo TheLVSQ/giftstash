@@ -20,6 +20,67 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+  // Labels page: show how many gifts are ticked in the phone print bar.
+  const count = document.getElementById("tick-count");
+  const form = document.getElementById("print-form");
+  if (count && form) {
+    const update = () => {
+      const n = form.querySelectorAll("input[name=gift]:checked").length;
+      count.textContent = n ? `${n} gift${n === 1 ? "" : "s"} ticked` : "Tick the gifts to print";
+    };
+    form.addEventListener("change", update);
+    update();
+  }
+
+  // Label sheet: copy the QR link or code for a printer's own app.
+  // navigator.clipboard only exists on HTTPS (or localhost); fall back to a hidden textarea.
+  const copyText = async (text) => {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (e) { /* fall through */ }
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    ta.remove();
+    return ok;
+  };
+  const say = (btn, msg) => {
+    const out = btn.parentElement.querySelector(".copied");
+    if (out) { out.textContent = msg; setTimeout(() => { out.textContent = ""; }, 2500); }
+  };
+  document.querySelectorAll("[data-copy]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const ok = await copyText(btn.dataset.copy);
+      say(btn, ok ? "Copied" : "Couldn't copy: press and hold the link above");
+    });
+  });
+
+  // Share the label picture straight to another app (iPhone share sheet). HTTPS only.
+  const probe = typeof File === "function" ? new File([""], "x.png", { type: "image/png" }) : null;
+  if (probe && navigator.canShare && navigator.canShare({ files: [probe] })) {
+    document.querySelectorAll("[data-share]").forEach((btn) => {
+      btn.hidden = false;
+      btn.addEventListener("click", async () => {
+        try {
+          const blob = await fetch(btn.dataset.share, { credentials: "same-origin" }).then((r) => r.blob());
+          await navigator.share({ files: [new File([blob], btn.dataset.name, { type: "image/png" })] });
+        } catch (e) {
+          if (e && e.name !== "AbortError") say(btn, "Couldn't share: press and hold the picture instead");
+        }
+      });
+    });
+  }
+
   // Print button on the label sheet.
   const printBtn = document.getElementById("print-now");
   if (printBtn) printBtn.addEventListener("click", () => window.print());

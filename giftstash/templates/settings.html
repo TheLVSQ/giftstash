@@ -72,30 +72,31 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="section" value="label_sizes">
   <h2>Label sizes</h2>
-  <div class="table-wrap">
-  <table>
-    <thead><tr><th>Name</th><th style="width: 110px">Width</th><th style="width: 110px">Height</th><th style="width: 90px">Unit</th><th style="width: 70px">Default</th><th style="width: 70px">Delete</th></tr></thead>
-    <tbody>
+  <div class="size-list">
     {% for l in label_sizes %}
-    <tr>
-      <td><input type="text" name="lname_{{ l.id }}" value="{{ l.name }}"></td>
-      <td><input type="number" step="0.01" min="0.5" name="lwidth_{{ l.id }}" value="{{ l.width }}"></td>
-      <td><input type="number" step="0.01" min="0.5" name="lheight_{{ l.id }}" value="{{ l.height }}"></td>
-      <td><select name="lunit_{{ l.id }}"><option value="in" {{ 'selected' if l.unit == 'in' }}>in</option><option value="mm" {{ 'selected' if l.unit == 'mm' }}>mm</option></select></td>
-      <td><input type="radio" name="default" value="{{ l.id }}" {{ 'checked' if l.is_default }} aria-label="Default"></td>
-      <td><input type="checkbox" name="ldelete_{{ l.id }}" aria-label="Delete"></td>
-    </tr>
+    <div class="size-row">
+      <div class="size-name"><label for="lname_{{ l.id }}">Name</label>
+        <input id="lname_{{ l.id }}" type="text" name="lname_{{ l.id }}" value="{{ l.name }}"></div>
+      <div><label for="lwidth_{{ l.id }}">Width</label>
+        <input id="lwidth_{{ l.id }}" type="text" inputmode="decimal" name="lwidth_{{ l.id }}" value="{{ '%g'|format(l.width) }}"></div>
+      <div><label for="lheight_{{ l.id }}">Height</label>
+        <input id="lheight_{{ l.id }}" type="text" inputmode="decimal" name="lheight_{{ l.id }}" value="{{ '%g'|format(l.height) }}"></div>
+      <div><label for="lunit_{{ l.id }}">Unit</label>
+        <select id="lunit_{{ l.id }}" name="lunit_{{ l.id }}"><option value="in" {{ 'selected' if l.unit == 'in' }}>in</option><option value="mm" {{ 'selected' if l.unit == 'mm' }}>mm</option></select></div>
+      <div class="size-flags">
+        <label class="checkbox"><input type="radio" name="default" value="{{ l.id }}" {{ 'checked' if l.is_default }}> Default</label>
+        <label class="checkbox"><input type="checkbox" name="ldelete_{{ l.id }}"> Delete</label>
+      </div>
+    </div>
     {% endfor %}
-    <tr>
-      <td><input type="text" name="new_name" placeholder="New size name (optional)"></td>
-      <td><input type="number" step="0.01" min="0.5" name="new_width" placeholder="W"></td>
-      <td><input type="number" step="0.01" min="0.5" name="new_height" placeholder="H"></td>
-      <td><select name="new_unit"><option value="in">in</option><option value="mm">mm</option></select></td>
-      <td><input type="checkbox" name="new_default" aria-label="Make default"></td>
-      <td></td>
-    </tr>
-    </tbody>
-  </table>
+    <div class="size-row new">
+      <div class="size-name"><label for="new_name">Add a size <span class="muted small">(name optional)</span></label>
+        <input id="new_name" type="text" name="new_name" placeholder="e.g. Brother 62 mm"></div>
+      <div><label for="new_width">Width</label><input id="new_width" type="text" inputmode="decimal" name="new_width" placeholder="3"></div>
+      <div><label for="new_height">Height</label><input id="new_height" type="text" inputmode="decimal" name="new_height" placeholder="2"></div>
+      <div><label for="new_unit">Unit</label><select id="new_unit" name="new_unit"><option value="in">in</option><option value="mm">mm</option></select></div>
+      <div class="size-flags"><label class="checkbox"><input type="checkbox" name="new_default"> Make default</label></div>
+    </div>
   </div>
   <div class="actions"><button type="submit">Save label sizes</button></div>
 </form>

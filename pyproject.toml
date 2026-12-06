@@ -9,6 +9,7 @@ dependencies = [
     "flask>=3.0",
     "segno>=1.6",
     "gunicorn>=22.0",
+    "pillow>=13.0.0",
 ]
 
 [dependency-groups]

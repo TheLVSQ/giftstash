@@ -4,7 +4,7 @@ import sqlite3
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 
 from . import auth
-from .db import get_db, get_settings, parse_money, set_setting
+from .db import add_label_size, get_db, get_settings, parse_label_size, parse_money, set_setting
 
 bp = Blueprint("admin", __name__)
 
@@ -185,25 +185,22 @@ def _save_label_sizes():
             db.execute("DELETE FROM label_sizes WHERE id = ?", (row_id,))
             continue
         try:
-            w = float(request.form[f"lwidth_{row_id}"])
-            h = float(request.form[f"lheight_{row_id}"])
-        except (KeyError, ValueError):
-            flash("Label width and height must be numbers.", "error")
+            w, h, unit = parse_label_size(request.form.get(f"lwidth_{row_id}", ""),
+                                          request.form.get(f"lheight_{row_id}", ""),
+                                          request.form.get(f"lunit_{row_id}"))
+        except ValueError as e:
+            flash(str(e), "error")
             continue
-        unit = request.form.get(f"lunit_{row_id}") if request.form.get(f"lunit_{row_id}") in ("in", "mm") else "in"
         db.execute("UPDATE label_sizes SET name = ?, width = ?, height = ?, unit = ? WHERE id = ?",
                    (request.form[key].strip() or f"{w} × {h} {unit}", w, h, unit, row_id))
     if request.form.get("new_width") and request.form.get("new_height"):
         try:
-            w, h = float(request.form["new_width"]), float(request.form["new_height"])
-            unit = request.form.get("new_unit") if request.form.get("new_unit") in ("in", "mm") else "in"
-            name = request.form.get("new_name", "").strip() or f"{w:g} × {h:g} {unit}"
-            cur = db.execute("INSERT INTO label_sizes(name, width, height, unit) VALUES (?, ?, ?, ?)",
-                             (name, w, h, unit))
+            new_id = add_label_size(request.form["new_width"], request.form["new_height"],
+                                    request.form.get("new_unit"), request.form.get("new_name", ""))
             if request.form.get("new_default"):
-                default_id = str(cur.lastrowid)
-        except ValueError:
-            flash("Label width and height must be numbers.", "error")
+                default_id = str(new_id)
+        except ValueError as e:
+            flash(str(e), "error")
     if default_id and default_id.isdigit():
         db.execute("UPDATE label_sizes SET is_default = (id = ?)", (int(default_id),))
     db.commit()
