@@ -154,6 +154,9 @@ details.add-size summary { cursor: pointer; color: var(--green); font-weight: 60
 .add-size-grid { display: grid; grid-template-columns: 1fr 1fr 90px; gap: .5rem .75rem; margin-top: .4rem; }
 .add-size-grid .wide { grid-column: 1 / -1; }
 .print-bar { display: none; }
+.size-row.login-row { grid-template-columns: 1fr 1fr; }
+.size-row.login-row .size-name, .size-row.login-row .size-flags { grid-column: 1 / -1; }
+.size-row.login-row .size-flags { padding-bottom: 0; }
 
 /* per-label tools on the print sheet (copy, image) */
 .label-item { display: flex; flex-direction: column; gap: .4rem; }
@@ -161,6 +164,21 @@ details.add-size summary { cursor: pointer; color: var(--green); font-weight: 60
 .label-tools input { font-family: ui-monospace, Menlo, monospace; font-size: 13px; padding: .3rem .45rem; flex: 1 1 100%; }
 .label-tools .copied { color: var(--green); font-size: .8rem; font-weight: 600; }
 .label-image { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+
+/* people */
+.people-list { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); margin-top: 1rem; }
+.people-list .card + .card { margin-top: 0; }
+.person-head { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin-bottom: .5rem; }
+.person-head .swatch { width: 36px; height: 36px; padding: 0; border: none; flex: 0 0 auto; }
+.person-head .person-name { flex: 1 1 140px; font-weight: 600; }
+.person-fields { grid-template-columns: 1fr 1fr; gap: .5rem .75rem; }
+.person-foot { display: flex; justify-content: space-between; align-items: center; gap: .5rem; flex-wrap: wrap; margin-top: .6rem; }
+details.group-pick { margin-top: .6rem; }
+details.group-pick summary { list-style: none; cursor: pointer; }
+details.group-pick summary::-webkit-details-marker { display: none; }
+.member-picks { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin-top: .35rem; }
+.member-picks .checkbox { font-weight: 500; }
+.share-picks { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
 
 /* auth pages */
 .auth { max-width: 380px; margin: 12vh auto; }
@@ -177,6 +195,7 @@ details.add-size summary { cursor: pointer; color: var(--green); font-weight: 60
   .kv { grid-template-columns: 110px 1fr; }
   .hide-sm { display: none; }
   .size-row { grid-template-columns: 1fr 1fr 80px; }
+  .size-row.login-row { grid-template-columns: 1fr 1fr; }
   .size-row .size-name, .size-row .size-flags { grid-column: 1 / -1; }
   .size-row .size-flags { padding-bottom: 0; }
   .print-bar { display: flex; position: sticky; bottom: 0; z-index: 5; margin: 1rem -.75rem 0; padding: .6rem .75rem;

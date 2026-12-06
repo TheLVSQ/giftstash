@@ -1,8 +1,10 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="page-head"><h1>Settings</h1></div>
+<div class="page-head"><div><h1>Settings</h1>
+  <div class="muted">Signed in as <strong>{{ me.username }}</strong>{% if me.person_id %} ({{ (logins|selectattr('id', 'equalto', me.id)|first).person }}){% endif %}{% if me.is_admin %} · admin{% endif %}</div></div></div>
 
 <div class="grid two">
+{% if me.is_admin %}
 <form method="post" class="card" id="general">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="section" value="general">
@@ -22,6 +24,7 @@
   <div class="actions"><button type="submit">Save</button></div>
 </form>
 
+{% endif %}
 <form method="post" class="card" id="password">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="section" value="password">
@@ -30,6 +33,46 @@
   <p><label>New password</label><input type="password" name="new" autocomplete="new-password" minlength="10" required></p>
   <p><label>New password again</label><input type="password" name="new2" autocomplete="new-password" required></p>
   <div class="actions"><button type="submit">Change password</button></div>
+</form>
+{% if me.is_admin %}
+<form method="post" class="card" id="logins">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="section" value="logins">
+  <h2>Logins</h2>
+  <p class="small muted">Each login sees only the gifts its person gives, alone or in a group (People page), plus gifts shared with it and gifts it added. Never a gift for itself.</p>
+  <div class="size-list">
+    {% for u in logins %}
+    <div class="size-row login-row">
+      <div class="size-name"><strong>{{ u.username }}</strong>{% if u.id == me.id %} <span class="small muted">(you)</span>{% endif %}</div>
+      <div><label for="uperson_{{ u.id }}">This login is</label>
+        <select id="uperson_{{ u.id }}" name="uperson_{{ u.id }}">
+          <option value="">— nobody yet —</option>
+          {% for p in individuals %}<option value="{{ p.id }}" {{ 'selected' if p.id == u.person_id }}>{{ p.name }}</option>{% endfor %}
+        </select></div>
+      <div><label for="upassword_{{ u.id }}">New password <span class="muted small">(leave blank)</span></label>
+        <input id="upassword_{{ u.id }}" type="password" name="upassword_{{ u.id }}" autocomplete="new-password"></div>
+      <div class="size-flags">
+        {% if u.id != me.id %}
+        <label class="checkbox"><input type="checkbox" name="uadmin_{{ u.id }}" {{ 'checked' if u.is_admin }}> Admin</label>
+        <label class="checkbox"><input type="checkbox" name="udelete_{{ u.id }}"> Delete</label>
+        {% else %}<span class="small muted">Admin</span>{% endif %}
+      </div>
+    </div>
+    {% endfor %}
+    <div class="size-row new login-row">
+      <div class="size-name"><label for="new_username">Add a login</label>
+        <input id="new_username" type="text" name="new_username" autocomplete="off" autocapitalize="none" placeholder="Username, e.g. kelly"></div>
+      <div><label for="new_password">Password</label><input id="new_password" type="password" name="new_password" autocomplete="new-password" placeholder="At least 10 characters"></div>
+      <div><label for="new_person">This login is</label>
+        <select id="new_person" name="new_person">
+          <option value="">— new person, or nobody —</option>
+          {% for p in individuals %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}
+        </select></div>
+      <div><label for="new_person_name">…or add a new person</label><input id="new_person_name" type="text" name="new_person_name" placeholder="e.g. Kelly"></div>
+      <div class="size-flags"><label class="checkbox"><input type="checkbox" name="new_admin"> Admin</label></div>
+    </div>
+  </div>
+  <div class="actions"><button type="submit">Save logins</button></div>
 </form>
 
 <form method="post" class="card" id="sizes">
@@ -66,7 +109,9 @@
   </table>
   <div class="actions"><button type="submit">Save spots</button></div>
 </form>
+{% endif %}
 </div>
+{% if me.is_admin %}
 
 <form method="post" class="card" id="label_sizes" style="margin-top: 1rem">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -100,4 +145,5 @@
   </div>
   <div class="actions"><button type="submit">Save label sizes</button></div>
 </form>
+{% endif %}
 {% endblock %}

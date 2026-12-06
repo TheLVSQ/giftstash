@@ -4,7 +4,7 @@
 <div class="auth">
   <div class="card">
     <h1>🎁 Set up GiftStash</h1>
-    <p class="muted small">Create the one owner account. The setup code is printed in the server log and saved in <code>data/setup-code.txt</code>.</p>
+    <p class="muted small">Create the first login. You can add more later (e.g. for your partner) in Settings. The setup code is printed in the server log and saved in <code>data/setup-code.txt</code>.</p>
     {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
     <form method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -12,12 +12,15 @@
         <input id="setup_code" name="setup_code" type="text" autocomplete="off" autocapitalize="characters" required autofocus></p>
       <p><label for="username">Username</label>
         <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" required></p>
+      <p><label for="person_name">Your first name <span class="muted small">(optional)</span></label>
+        <input id="person_name" name="person_name" type="text" autocomplete="given-name" placeholder="e.g. Luke">
+        <span class="field-help">Adds you to People, so you can be a giver and gifts for you stay hidden from you.</span></p>
       <p><label for="password">Password</label>
         <input id="password" name="password" type="password" autocomplete="new-password" minlength="{{ min_password }}" required>
         <span class="field-help">At least {{ min_password }} characters.</span></p>
       <p><label for="password2">Password again</label>
         <input id="password2" name="password2" type="password" autocomplete="new-password" required></p>
-      <button type="submit">Create account</button>
+      <button type="submit">Create login</button>
     </form>
   </div>
 </div>

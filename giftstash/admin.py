@@ -4,7 +4,9 @@ import sqlite3
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 
 from . import auth
+from .access import current_user, require_admin, visible
 from .db import add_label_size, get_db, get_settings, parse_label_size, parse_money, set_setting
+from .people import add_person, link_person, members_by_group, set_members
 
 bp = Blueprint("admin", __name__)
 
@@ -27,30 +29,36 @@ def people():
                 budget = None
                 flash("Budget must be a number; saved without one.", "error")
             count = db.execute("SELECT COUNT(*) FROM people").fetchone()[0]
+            is_group = bool(request.form.get("is_group"))
             try:
-                db.execute(
-                    "INSERT INTO people(name, relation, budget_cents, color) VALUES (?, ?, ?, ?)",
-                    (name, request.form.get("relation", "").strip() or None, budget,
-                     PALETTE[count % len(PALETTE)]),
-                )
+                pid = add_person(name, request.form.get("relation", "").strip() or None, budget,
+                                 PALETTE[count % len(PALETTE)], is_group=is_group)
+                if is_group:
+                    set_members(pid, request.form.getlist("member"))
                 db.commit()
-                flash(f"Added {name}.", "ok")
+                flash(f"Added {name}." + (" Tick who's in the group below." if is_group and not
+                                          request.form.getlist("member") else ""), "ok")
             except sqlite3.IntegrityError:
                 flash(f"{name} is already on the list.", "error")
         return redirect(url_for("admin.people"))
     season = int(get_settings()["season"])
+    vis = visible("g")
     rows = db.execute(
-        """
-        SELECT p.*,
-          (SELECT COUNT(*) FROM gifts g WHERE g.recipient_id = p.id AND g.season = ?) AS receiving,
-          (SELECT COUNT(*) FROM gifts g WHERE g.giver_id = p.id AND g.season = ?) AS giving,
+        f"""
+        SELECT p.*, u.username AS login,
+          (SELECT COUNT(*) FROM gifts g WHERE g.recipient_id = p.id AND g.season = ? AND {vis}) AS receiving,
+          (SELECT COUNT(*) FROM gifts g WHERE g.giver_id = p.id AND g.season = ? AND {vis}) AS giving,
           (SELECT COALESCE(SUM(price_cents), 0) FROM gifts g
-             WHERE g.recipient_id = p.id AND g.season = ? AND g.status != 'idea') AS spent
-        FROM people p ORDER BY p.archived, p.name
+             WHERE g.recipient_id = p.id AND g.season = ? AND g.status != 'idea' AND {vis}) AS spent,
+          (SELECT COUNT(*) FROM gifts g WHERE g.recipient_id = p.id OR g.giver_id = p.id) AS used_anywhere
+        FROM people p LEFT JOIN users u ON u.person_id = p.id
+        ORDER BY p.archived, p.is_group DESC, p.name
         """,
         (season, season, season),
     ).fetchall()
-    return render_template("people.html", people=rows, season=season)
+    individuals = [r for r in rows if not r["is_group"] and not r["archived"]]
+    return render_template("people.html", people=rows, season=season, individuals=individuals,
+                           members=members_by_group())
 
 
 @bp.route("/people/<int:person_id>", methods=["POST"])
@@ -87,6 +95,15 @@ def person_edit(person_id):
             (request.form.get("name", "").strip(), request.form.get("relation", "").strip() or None,
              budget, color, person_id),
         )
+        # Group membership decides who sees a group's gifts, so only an admin changes it.
+        user = current_user()
+        if user["is_admin"] and request.form.get("group_form"):
+            linked = db.execute("SELECT 1 FROM users WHERE person_id = ?", (person_id,)).fetchone()
+            is_group = bool(request.form.get("is_group")) and not linked
+            if request.form.get("is_group") and linked:
+                flash("A person with a login can't be a group.", "error")
+            db.execute("UPDATE people SET is_group = ? WHERE id = ?", (1 if is_group else 0, person_id))
+            set_members(person_id, request.form.getlist("member") if is_group else [])
         db.commit()
         flash("Saved.", "ok")
     except sqlite3.IntegrityError:
@@ -102,8 +119,11 @@ GENERAL_KEYS = ["season", "base_url", "box_prefix", "login_title", "currency"]
 @bp.route("/settings", methods=["GET", "POST"])
 def settings():
     db = get_db()
+    user = current_user()
     if request.method == "POST":
         section = request.form.get("section")
+        if section != "password":
+            require_admin()
         if section == "general":
             for key in GENERAL_KEYS:
                 value = request.form.get(key, "").strip()
@@ -121,20 +141,66 @@ def settings():
             if request.form.get("new") != request.form.get("new2"):
                 flash("The new passwords don't match.", "error")
             else:
-                err = auth.change_password(request.form.get("current", ""), request.form.get("new", ""))
+                err = auth.change_password(user["id"], request.form.get("current", ""), request.form.get("new", ""))
                 flash(err or "Password changed.", "error" if err else "ok")
         elif section in ("sizes", "locations"):
             _save_simple_list(section)
         elif section == "label_sizes":
             _save_label_sizes()
+        elif section == "logins":
+            _save_logins()
         return redirect(url_for("admin.settings") + f"#{section}")
     return render_template(
         "settings.html",
+        me=user,
+        logins=db.execute("SELECT u.*, p.name AS person FROM users u LEFT JOIN people p ON p.id = u.person_id "
+                          "ORDER BY u.id").fetchall(),
+        individuals=db.execute("SELECT id, name FROM people WHERE is_group = 0 AND archived = 0 "
+                               "ORDER BY name").fetchall(),
         sizes=db.execute("SELECT * FROM size_categories ORDER BY sort_order, name").fetchall(),
         locations=db.execute("SELECT * FROM locations ORDER BY name").fetchall(),
         label_sizes=db.execute("SELECT * FROM label_sizes ORDER BY is_default DESC, name").fetchall(),
         env_base_url=_env_base_url(),
     )
+
+
+def _save_logins():
+    """Admin: add a login, link logins to people, reset passwords, admin flag, delete."""
+    db = get_db()
+    me = current_user()
+    for u in db.execute("SELECT * FROM users").fetchall():
+        uid = u["id"]
+        if request.form.get(f"udelete_{uid}"):
+            if uid == me["id"]:
+                flash("You can't delete your own login.", "error")
+                continue
+            # Their gifts stay; whoever deletes the login becomes the one who added them.
+            db.execute("UPDATE gifts SET created_by = ? WHERE created_by = ?", (me["id"], uid))
+            db.execute("DELETE FROM users WHERE id = ?", (uid,))
+            flash(f"Deleted the login {u['username']}.", "ok")
+            continue
+        if f"uperson_{uid}" in request.form:
+            link_person(uid, person_id=request.form.get(f"uperson_{uid}") or None)
+        if uid != me["id"]:
+            db.execute("UPDATE users SET is_admin = ? WHERE id = ?", (1 if request.form.get(f"uadmin_{uid}") else 0, uid))
+        new_pw = request.form.get(f"upassword_{uid}", "")
+        if new_pw:
+            if len(new_pw) < auth.MIN_PASSWORD:
+                flash(f"Passwords need at least {auth.MIN_PASSWORD} characters; {u['username']}'s wasn't changed.", "error")
+            else:
+                from werkzeug.security import generate_password_hash
+                db.execute("UPDATE users SET password_hash = ? WHERE id = ?", (generate_password_hash(new_pw), uid))
+                flash(f"New password set for {u['username']}.", "ok")
+    if request.form.get("new_username"):
+        try:
+            auth.create_user(request.form["new_username"], request.form.get("new_password", ""),
+                             is_admin=bool(request.form.get("new_admin")),
+                             person_id=request.form.get("new_person") or None,
+                             person_name=request.form.get("new_person_name", ""))
+            flash(f"Added the login {request.form['new_username'].strip()}.", "ok")
+        except ValueError as e:
+            flash(str(e), "error")
+    db.commit()
 
 
 def _env_base_url():

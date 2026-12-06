@@ -37,6 +37,7 @@
       <dt>Return by</dt><dd>{{ gift.return_by or '—' }}</dd>
       <dt>Tracking #</dt><dd>{{ gift.tracking_number or '—' }}</dd>
       <dt>Link</dt><dd>{% if gift.product_url %}<a href="{{ gift.product_url }}" target="_blank" rel="noopener noreferrer">{{ gift.product_url|truncate(48, True) }}</a>{% else %}—{% endif %}</dd>
+      {% if shared_with %}<dt>Shared with</dt><dd>{{ shared_with|map(attribute='username')|join(', ') }}</dd>{% endif %}
       <dt>Notes</dt><dd style="white-space: pre-wrap">{{ gift.notes or '—' }}</dd>
     </dl>
     <h3>Move it along</h3>

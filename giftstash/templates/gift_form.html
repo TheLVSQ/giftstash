@@ -18,8 +18,14 @@
     <div><label for="recipient_id">For</label>
       <select id="recipient_id" name="recipient_id">{{ options(people, gift.recipient_id, "Choose…") }}</select></div>
     <div><label for="giver_id">From (giver)</label>
-      <select id="giver_id" name="giver_id">{{ options(people, gift.giver_id, "Choose…") }}</select>
-      <div class="field-help">Who it's "from" on the tag, e.g. a sibling or Santa.</div></div>
+      {% set cur_giver = (gift.giver_id or '')|string %}
+      <select id="giver_id" name="giver_id">
+        <option value="">Choose…</option>
+        {% set groups = people|selectattr('is_group')|list %}
+        {% if groups %}<optgroup label="Groups">{% for p in groups %}<option value="{{ p.id }}" {{ 'selected' if p.id|string == cur_giver }}>{{ p.name }}</option>{% endfor %}</optgroup>{% endif %}
+        <optgroup label="People">{% for p in people|rejectattr('is_group') %}<option value="{{ p.id }}" {{ 'selected' if p.id|string == cur_giver }}>{{ p.name }}</option>{% endfor %}</optgroup>
+      </select>
+      <div class="field-help">Who it's "from" on the tag. Everyone in a group (e.g. Mom &amp; Dad) can see the gifts it gives.</div></div>
     <div><label for="size_id">Gift size</label>
       <select id="size_id" name="size_id">{{ options(sizes, gift.size_id, "Choose…") }}</select></div>
     <div><label for="status">Status</label>
@@ -58,6 +64,14 @@
 
     <div class="wide"><label for="product_url">Product link</label>
       <input id="product_url" name="product_url" type="text" inputmode="url" value="{{ gift.product_url or '' }}" placeholder="https://…"></div>
+    {% if other_logins %}
+    <div class="wide"><label>Also share with</label>
+      {% set already = shared or [] %}
+      <div class="share-picks">{% for u in other_logins %}{% if not (u.person_id and gift.recipient_id and u.person_id|string == gift.recipient_id|string) %}
+        <label class="checkbox"><input type="checkbox" name="share" value="{{ u.id }}" {{ 'checked' if u.id in already }}> {{ u.person or u.username }}</label>
+      {% endif %}{% endfor %}</div>
+      <div class="field-help">Givers (and everyone in a giving group) see it anyway. Tick someone else who should see this one gift. Nobody ever sees a gift that's for them.</div></div>
+    {% endif %}
     <div class="wide"><label for="notes">Notes</label>
       <textarea id="notes" name="notes" placeholder="Size, color, batteries needed, needs assembly…">{{ gift.notes or '' }}</textarea></div>
     <div class="wide"><label for="receipts">Receipt (photo or PDF)</label>

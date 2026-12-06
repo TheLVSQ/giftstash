@@ -12,6 +12,7 @@ from flask import (Blueprint, Response, abort, current_app, flash, redirect,
                    render_template, request, url_for)
 from markupsafe import Markup
 
+from .access import require_label, visible
 from .auth import safe_next
 from .db import STATUS_LABELS, add_label_size, get_db, get_settings, now_iso, set_setting
 
@@ -42,14 +43,14 @@ def index():
     db = get_db()
     # Every gift you might stick a label on (ideas aren't bought yet).
     gifts = db.execute(
-        """SELECT g.id, g.title, g.status, p.name AS recipient, l.name AS location,
+        f"""SELECT g.id, g.title, g.status, p.name AS recipient, l.name AS location,
                   b.id AS label_id, b.code, b.label_printed_at,
-                  (SELECT COUNT(*) FROM gifts o WHERE o.box_id = g.box_id) AS label_gifts
+                  (SELECT COUNT(*) FROM gifts o WHERE o.box_id = g.box_id AND {visible('o')}) AS label_gifts
            FROM gifts g
            LEFT JOIN people p ON p.id = g.recipient_id
            LEFT JOIN locations l ON l.id = g.location_id
            LEFT JOIN boxes b ON b.id = g.box_id
-           WHERE g.season = ? AND g.status != 'idea'
+           WHERE g.season = ? AND g.status != 'idea' AND {visible('g')}
            ORDER BY b.label_printed_at IS NOT NULL, b.code IS NULL, b.code, p.name COLLATE NOCASE, g.title""",
         (season,),
     ).fetchall()
@@ -123,7 +124,9 @@ def _pick_size(size_id):
 
 
 def _label_rows(ids, opts):
-    """Everything that goes on each label: code, QR link, and the optional lines."""
+    """Everything that goes on each label: code, QR link, and the optional lines (from gifts you can see)."""
+    for i in ids:
+        require_label(i)
     db = get_db()
     placeholders = ",".join("?" * len(ids))
     rows = db.execute(
@@ -135,14 +138,14 @@ def _label_rows(ids, opts):
     for b in rows:
         # Where its gifts are stored (a shared label can span two spots).
         spots = [r["name"] for r in db.execute(
-            "SELECT DISTINCT l.name FROM gifts g JOIN locations l ON l.id = g.location_id "
-            "WHERE g.box_id = ? ORDER BY l.name", (b["id"],))]
+            f"SELECT DISTINCT l.name FROM gifts g JOIN locations l ON l.id = g.location_id "
+            f"WHERE g.box_id = ? AND {visible('g')} ORDER BY l.name", (b["id"],))]
         location = ", ".join(spots) or b["label_location"]
         initials = ""
         if opts["label_show_initials"] == "1":
             names = db.execute(
-                "SELECT DISTINCT p.name FROM gifts g JOIN people p ON p.id = g.recipient_id "
-                "WHERE g.box_id = ? ORDER BY p.name", (b["id"],)
+                f"SELECT DISTINCT p.name FROM gifts g JOIN people p ON p.id = g.recipient_id "
+                f"WHERE g.box_id = ? AND {visible('g')} ORDER BY p.name", (b["id"],)
             ).fetchall()
             initials = " · ".join(n["name"][0].upper() for n in names)
         lines = []  # (text, kind) in print order
@@ -211,6 +214,8 @@ def label_image(label_id):
 @bp.route("/labels/printed", methods=["POST"])
 def mark_printed():
     ids = [int(i) for i in request.form.getlist("box") if i.isdigit()]
+    for i in ids:
+        require_label(i)
     if ids:
         db = get_db()
         db.executemany("UPDATE boxes SET label_printed_at = ? WHERE id = ?", [(now_iso(), i) for i in ids])

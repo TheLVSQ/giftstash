@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>{% block title %}{{ settings.login_title or "Storage Inventory" }}{% endblock %}</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+  <link rel="stylesheet" href="{{ asset('style.css') }}">
+  <script src="{{ asset('app.js') }}" defer></script>
   {% block head %}{% endblock %}
 </head>
 <body>
@@ -21,7 +21,7 @@
     <a href="{{ url_for('admin.people') }}" class="{{ 'active' if ep == 'admin.people' }}">People</a>
     <a href="{{ url_for('admin.settings') }}" class="{{ 'active' if ep == 'admin.settings' }}">Settings</a>
   </nav>
-  <a class="season" href="{{ url_for('admin.settings') }}" title="Change season">Season {{ settings.season }}</a>
+  <a class="season" href="{{ url_for('admin.settings') }}" title="Settings">{{ g.user.username }} · {{ settings.season }}</a>
   <form method="post" action="{{ url_for('auth.logout') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <button class="link" type="submit">Log out</button>

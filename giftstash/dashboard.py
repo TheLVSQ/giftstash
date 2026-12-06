@@ -4,6 +4,7 @@ from datetime import date, timedelta
 
 from flask import Blueprint, render_template, request
 
+from .access import visible
 from .db import SPENT_STATUSES, STATUSES, get_db
 from .views import current_season
 
@@ -16,10 +17,11 @@ NOBODY = {"id": None, "name": "(not set)", "color": "#9ca3af", "budget_cents": N
 def index():
     db = get_db()
     season = int(request.args.get("season") or current_season())
-    gifts = db.execute("SELECT * FROM gifts WHERE season = ?", (season,)).fetchall()
+    vis = visible("g")  # every number here counts only gifts you can see
+    gifts = db.execute(f"SELECT * FROM gifts g WHERE season = ? AND {vis}", (season,)).fetchall()
     people = {p["id"]: dict(p) for p in db.execute("SELECT * FROM people")}
     sizes = db.execute("SELECT * FROM size_categories ORDER BY sort_order, name").fetchall()
-    seasons = [r[0] for r in db.execute("SELECT DISTINCT season FROM gifts ORDER BY season DESC")]
+    seasons = [r[0] for r in db.execute(f"SELECT DISTINCT season FROM gifts g WHERE {vis} ORDER BY season DESC")]
     if season not in seasons:
         seasons.insert(0, season)
 
@@ -104,20 +106,21 @@ def index():
     today = date.today()
     soon = (today + timedelta(days=14)).isoformat()
     returns_due = db.execute(
-        """SELECT g.id, g.title, g.return_by, g.store, p.name AS recipient FROM gifts g
+        f"""SELECT g.id, g.title, g.return_by, g.store, p.name AS recipient FROM gifts g
            LEFT JOIN people p ON p.id = g.recipient_id
            WHERE g.season = ? AND g.return_by IS NOT NULL AND g.return_by >= ? AND g.return_by <= ?
-             AND g.status != 'given' ORDER BY g.return_by""",
+             AND g.status != 'given' AND {vis} ORDER BY g.return_by""",
         (season, today.isoformat(), soon),
     ).fetchall()
     not_arrived = db.execute(
-        """SELECT g.id, g.title, g.store, g.purchased_on, g.tracking_number, p.name AS recipient
+        f"""SELECT g.id, g.title, g.store, g.purchased_on, g.tracking_number, p.name AS recipient
            FROM gifts g LEFT JOIN people p ON p.id = g.recipient_id
-           WHERE g.season = ? AND g.status = 'ordered' ORDER BY g.purchased_on""",
+           WHERE g.season = ? AND g.status = 'ordered' AND {vis} ORDER BY g.purchased_on""",
         (season,),
     ).fetchall()
     unprinted = db.execute(
-        "SELECT COUNT(*) FROM boxes WHERE season = ? AND label_printed_at IS NULL", (season,)
+        f"SELECT COUNT(DISTINCT b.id) FROM boxes b JOIN gifts g ON g.box_id = b.id "
+        f"WHERE b.season = ? AND b.label_printed_at IS NULL AND {vis}", (season,)
     ).fetchone()[0]
 
     total = sum(price(g) for g in spent)

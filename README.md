@@ -54,7 +54,8 @@ What's on a label: the QR code and the label code (`BOX-007`). You can optionall
 
 ## Privacy and security
 
-- One owner account. Every page, receipt and QR link requires sign-in.
+- Every page, receipt and QR link requires sign-in. The first login is an admin; add more (e.g. your partner) under **Settings → Logins**.
+- **Who sees what:** each login is linked to a person. You see a gift if you're its giver, or in the group that gives it (e.g. "Mom & Dad"), if it was shared with you, or if you added it. You never see a gift that's for you, unless you added it yourself. Make "Santa" a group of both parents if you both want to see Santa's gifts.
 - First-run setup needs a one-time code from the server log, so nobody else on your network can claim the app.
 - QR codes contain only an opaque link (`/b/k3J9…`), never a gift or a name. The sign-in page title is configurable ("Storage Inventory" by default).
 - Passwords are hashed; failed logins are throttled; forms are CSRF-protected; receipts are served only through an authenticated route.
@@ -79,13 +80,13 @@ Everything lives in `data/`: `giftstash.db` plus the `receipts/` folder. Back up
 
 ## Forgot your password?
 
-Stop the app, then remove the owner so setup runs again (your gifts are kept):
+An admin can set a new password for any login under **Settings → Logins**. If nobody can sign in, run this where the app runs (Docker: `docker exec giftstash flask --app wsgi reset-password <username>`):
 
 ```bash
-sqlite3 data/giftstash.db "DELETE FROM owner;"
+uv run flask --app wsgi reset-password <username>
 ```
 
-Start the app again and use the new setup code from the log.
+It prints a new password. Sign in and change it under **Settings**.
 
 ## Development
 

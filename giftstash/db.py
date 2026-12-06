@@ -94,6 +94,39 @@ CREATE TABLE receipts (
 );
 """
 
+SCHEMA_V2 = """
+CREATE TABLE users (
+    id INTEGER PRIMARY KEY,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    person_id INTEGER UNIQUE REFERENCES people(id) ON DELETE SET NULL,
+    is_admin INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+INSERT INTO users(id, username, password_hash, is_admin, created_at)
+    SELECT id, username, password_hash, 1, created_at FROM owner;
+DROP TABLE owner;
+
+ALTER TABLE people ADD COLUMN is_group INTEGER NOT NULL DEFAULT 0;
+
+-- Who is in a group giver, e.g. "Mom & Dad" = Luke + Kelly.
+CREATE TABLE group_members (
+    group_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    PRIMARY KEY (group_id, person_id)
+);
+
+-- One gift shared with another login on purpose.
+CREATE TABLE gift_shares (
+    gift_id INTEGER NOT NULL REFERENCES gifts(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY (gift_id, user_id)
+);
+
+ALTER TABLE gifts ADD COLUMN created_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+UPDATE gifts SET created_by = (SELECT MIN(id) FROM users);
+"""
+
 DEFAULT_SIZES = ["Stocking stuffer", "Small gift", "Medium gift", "Big gift", "Experience / other"]
 DEFAULT_LOCATIONS = ["Garage shelf", "Basement", "Closet"]
 DEFAULT_LABEL_SIZES = [
@@ -163,7 +196,12 @@ def init_db(path):
         )
         conn.execute("PRAGMA user_version = 1")
         conn.commit()
-    # Future migrations go here: if version < 2: ...
+    if version < 2:
+        # Several logins, each optionally linked to a person; groups like "Mom & Dad";
+        # "handled by": which logins see gifts from each giver; who added each gift.
+        conn.executescript(SCHEMA_V2)
+        conn.execute("PRAGMA user_version = 2")
+        conn.commit()
     conn.close()
 
 

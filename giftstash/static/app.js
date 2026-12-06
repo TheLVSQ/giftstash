@@ -7,6 +7,22 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
+  // Ask before one button of a form: <button data-confirm-click="Sure?">
+  document.querySelectorAll("button[data-confirm-click]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      if (!window.confirm(btn.dataset.confirmClick)) e.preventDefault();
+    });
+  });
+
+  // A checkbox inside a <summary> also opens/closes its <details> (People: "group of givers").
+  document.querySelectorAll("input[data-opens-details]").forEach((cb) => {
+    cb.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const d = cb.closest("details");
+      if (d) setTimeout(() => { d.open = cb.checked; }, 0);
+    });
+  });
+
   // Filters that apply as soon as you change them.
   document.querySelectorAll("[data-autosubmit]").forEach((el) => {
     el.addEventListener("change", () => el.form && el.form.submit());

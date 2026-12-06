@@ -64,6 +64,7 @@ def create_app(test_config=None):
 
     from .demo import demo_data
     app.cli.add_command(demo_data)
+    app.cli.add_command(auth.reset_password_command)
 
     auth.ensure_setup_code(app)
 
@@ -79,15 +80,26 @@ def create_app(test_config=None):
             session["csrf_token"] = secrets.token_urlsafe(24)
         return session["csrf_token"]
 
+    def _asset_url(filename):
+        """Static file URL that changes when the file does, so phones don't keep old CSS/JS."""
+        from flask import url_for
+        try:
+            version = int((Path(app.static_folder) / filename).stat().st_mtime)
+        except OSError:
+            version = 0
+        return url_for("static", filename=filename, v=version)
+
     @app.context_processor
     def _inject():
-        logged_in = bool(session.get("owner"))
+        from flask import g
+        logged_in = g.get("user") is not None
         settings = db.get_settings() if logged_in else {}
         return {
             "csrf_token": csrf_token,
             "logged_in": logged_in,
             "settings": settings,
             "money": lambda c: db.format_money(c, settings.get("currency", "$")),
+            "asset": _asset_url,
             "STATUSES": db.STATUSES,
             "STATUS_LABELS": db.STATUS_LABELS,
         }
@@ -96,6 +108,11 @@ def create_app(test_config=None):
     def _not_found(_e):
         from flask import render_template
         return render_template("error.html", code=404, message="That page or box doesn't exist."), 404
+
+    @app.errorhandler(403)
+    def _forbidden(_e):
+        from flask import render_template
+        return render_template("error.html", code=403, message="Only an admin can change that."), 403
 
     @app.errorhandler(400)
     def _bad_request(e):

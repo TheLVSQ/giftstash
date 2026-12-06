@@ -3,53 +3,67 @@
 <div class="page-head">
   <div>
     <h1>People</h1>
-    <div class="muted">Everyone who gets or gives a gift. Add givers like “Mom &amp; Dad” or “Santa” too. Budgets are optional.</div>
+    <div class="muted">Everyone who gets or gives a gift. Add givers like “Santa”, and groups like “Mom &amp; Dad”.
+      You see the gifts you give yourself or as part of a group. Budgets are optional.</div>
   </div>
 </div>
 
-<form method="post" class="card filters">
+<form method="post" class="card person-add">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <div class="q"><label>Name</label><input type="text" name="name" required placeholder="Name"></div>
-  <div><label>Relation (optional)</label><input type="text" name="relation" placeholder="Kid, Grandma, Teacher…"></div>
-  <div><label>Budget for {{ season }} (optional)</label><input type="text" name="budget" inputmode="decimal" placeholder="0.00"></div>
-  <div style="flex: 0 0 auto"><button type="submit">+ Add person</button></div>
+  <div class="form-grid">
+    <div><label for="add_name">Name</label><input id="add_name" type="text" name="name" required placeholder="Name"></div>
+    <div><label for="add_relation">Relation <span class="muted small">(optional)</span></label><input id="add_relation" type="text" name="relation" placeholder="Kid, Grandma, Teacher…"></div>
+    <div><label for="add_budget">Budget for {{ season }} <span class="muted small">(optional)</span></label><input id="add_budget" type="text" name="budget" inputmode="decimal" placeholder="0.00"></div>
+  </div>
+  {% if g.user.is_admin %}
+  <details class="group-pick">
+    <summary><label class="checkbox"><input type="checkbox" name="is_group" value="1" data-opens-details> This is a group of givers (e.g. Mom &amp; Dad)</label></summary>
+    {% if individuals %}<div class="small muted">Who's in it? Everyone in the group sees the gifts it gives.</div>
+    <div class="member-picks">{% for p in individuals %}<label class="checkbox"><input type="checkbox" name="member" value="{{ p.id }}"> {{ p.name }}</label>{% endfor %}</div>
+    {% else %}<div class="small muted">Add the people first, then tick them here.</div>{% endif %}
+  </details>
+  {% endif %}
+  <div class="actions"><button type="submit">+ Add</button></div>
 </form>
 
-<div class="card table-wrap">
 {% if people %}
-<table>
-  <thead><tr><th>Name</th><th>Relation</th><th class="num">Budget</th><th class="num">Spent {{ season }}</th><th class="num">Getting</th><th class="num">Giving</th><th></th></tr></thead>
-  <tbody>
+<div class="people-list">
   {% for p in people %}
-  <tr {% if p.archived %}class="muted"{% endif %}>
-    <td colspan="3">
-      <form method="post" action="{{ url_for('admin.person_edit', person_id=p.id) }}" class="form-grid" style="grid-template-columns: 40px 1.4fr 1fr 110px auto; gap: .4rem; align-items: center">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <input type="color" name="color" value="{{ p.color or '#6b7280' }}" title="Color on the dashboard" style="width: 36px; height: 32px; padding: 0; border: none">
-        <input type="text" name="name" value="{{ p.name }}" required aria-label="Name">
-        <input type="text" name="relation" value="{{ p.relation or '' }}" aria-label="Relation">
-        <input type="text" name="budget" inputmode="decimal" value="{{ '%.2f'|format(p.budget_cents / 100) if p.budget_cents is not none else '' }}" aria-label="Budget">
-        <button class="secondary small" type="submit">Save</button>
-      </form>
-    </td>
-    <td class="num">{{ money(p.spent) }}{% if p.budget_cents %}<div class="small {{ 'muted' if p.spent <= p.budget_cents else '' }}" style="{{ '' if p.spent <= p.budget_cents else 'color: var(--red)' }}">{{ (100 * p.spent / p.budget_cents)|round|int }}%</div>{% endif %}</td>
-    <td class="num">{{ p.receiving }}</td>
-    <td class="num">{{ p.giving }}</td>
-    <td class="nowrap">
-      <form method="post" action="{{ url_for('admin.person_edit', person_id=p.id) }}" class="inline">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button class="link small" name="action" value="{{ 'unarchive' if p.archived else 'archive' }}">{{ 'Restore' if p.archived else 'Archive' }}</button>
-      </form>
-      {% if not p.receiving and not p.giving %}
-      <form method="post" action="{{ url_for('admin.person_edit', person_id=p.id) }}" class="inline" data-confirm="Remove {{ p.name }}?">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button class="link small" name="action" value="delete" style="color: var(--red)">Remove</button>
-      </form>{% endif %}
-    </td>
-  </tr>
+  <div class="card person-card {{ 'muted' if p.archived }}">
+    <form method="post" action="{{ url_for('admin.person_edit', person_id=p.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="person-head">
+        <input type="color" name="color" value="{{ p.color or '#6b7280' }}" title="Color on the dashboard" class="swatch">
+        <input type="text" name="name" value="{{ p.name }}" required aria-label="Name" class="person-name">
+        {% if p.is_group %}<span class="chip">Group</span>{% endif %}
+        {% if p.login %}<span class="chip status-given" title="This person signs in as {{ p.login }}">Login: {{ p.login }}</span>{% endif %}
+        {% if p.archived %}<span class="chip">Archived</span>{% endif %}
+      </div>
+      <div class="form-grid person-fields">
+        <div><label>Relation</label><input type="text" name="relation" value="{{ p.relation or '' }}"></div>
+        <div><label>Budget {{ season }}</label><input type="text" name="budget" inputmode="decimal" value="{{ '%.2f'|format(p.budget_cents / 100) if p.budget_cents is not none else '' }}"></div>
+      </div>
+      {% if g.user.is_admin and not p.login %}
+      <input type="hidden" name="group_form" value="1">
+      <details class="group-pick" {{ 'open' if p.is_group }}>
+        <summary><label class="checkbox"><input type="checkbox" name="is_group" value="1" {{ 'checked' if p.is_group }} data-opens-details> Group of givers</label></summary>
+        <div class="member-picks">{% for m in individuals if m.id != p.id %}<label class="checkbox"><input type="checkbox" name="member" value="{{ m.id }}" {{ 'checked' if m.id in (members.get(p.id, [])|map(attribute='id')|list) }}> {{ m.name }}</label>{% endfor %}</div>
+      </details>
+      {% elif p.is_group %}
+      <div class="small muted">In this group: {{ members.get(p.id, [])|map(attribute='name')|join(', ') or 'nobody yet' }}</div>
+      {% endif %}
+      <div class="person-foot">
+        <span class="small muted">Getting {{ p.receiving }} · giving {{ p.giving }} · spent {{ money(p.spent) }}{% if p.budget_cents %} of {{ money(p.budget_cents) }}{% endif %}
+          <span title="Counts only gifts you can see">ⓘ</span></span>
+        <span class="actions" style="margin: 0">
+          <button class="secondary small" type="submit">Save</button>
+          <button class="link small" name="action" value="{{ 'unarchive' if p.archived else 'archive' }}">{{ 'Restore' if p.archived else 'Archive' }}</button>
+          {% if not p.used_anywhere and not p.login %}<button class="link small" name="action" value="delete" style="color: var(--red)" data-confirm-click="Remove {{ p.name }}?">Remove</button>{% endif %}
+        </span>
+      </div>
+    </form>
+  </div>
   {% endfor %}
-  </tbody>
-</table>
-{% else %}<p class="muted">Nobody yet. Add your first person above.</p>{% endif %}
 </div>
+{% else %}<div class="card"><p class="muted">Nobody yet. Add your first person above.</p></div>{% endif %}
 {% endblock %}

@@ -14,6 +14,7 @@ from pathlib import Path
 from flask import (Blueprint, Response, abort, current_app, flash, redirect,
                    render_template, request, send_file, url_for)
 
+from .access import current_user, label_access, require_label, visible
 from .db import (STATUS_LABELS, create_box, format_money, get_db, get_settings,
                  now_iso, parse_money)
 
@@ -61,8 +62,16 @@ def lookups(season=None):
         # Labels already on a gift, for "same label as..." in the gift form.
         "labels": db.execute(
             "SELECT b.id, b.code, COUNT(g.id) AS n, GROUP_CONCAT(g.title, ', ') AS titles FROM boxes b "
-            "LEFT JOIN gifts g ON g.box_id = b.id WHERE b.season = ? GROUP BY b.id ORDER BY b.code",
+            "LEFT JOIN gifts g ON g.box_id = b.id WHERE b.season = ? GROUP BY b.id "
+            f"HAVING SUM(CASE WHEN g.id IS NOT NULL AND NOT {visible('g')} THEN 1 ELSE 0 END) = 0 "
+            "ORDER BY b.code",
             (season,),
+        ).fetchall(),
+        # Other logins a gift can be shared with.
+        "other_logins": db.execute(
+            "SELECT u.id, u.username, u.person_id, p.name AS person FROM users u "
+            "LEFT JOIN people p ON p.id = u.person_id WHERE u.id != ? ORDER BY u.username",
+            (current_user()["id"],),
         ).fetchall(),
     }
 
@@ -123,8 +132,10 @@ def _label_gift_count(label_id, db=None):
 def _resolve_label(form, gift=None):
     """The gift form's "Label" choice: "" = its own label, or the id of a label to share."""
     chosen = _int_or_none(form.get("label_id"))
-    if chosen and get_db().execute("SELECT 1 FROM boxes WHERE id = ?", (chosen,)).fetchone():
-        return chosen
+    if chosen:
+        exists, _seen, hidden = label_access(chosen)
+        if exists and not hidden:  # only share a label whose gifts you can all see
+            return chosen
     # Its own label: keep the current one if no other gift shares it, else get a new one at print time.
     if gift is not None and gift["box_id"] and _label_gift_count(gift["box_id"]) == 1:
         return gift["box_id"]
@@ -140,6 +151,7 @@ def drop_label_if_empty(label_id):
 
 def ensure_label(gift_id):
     """Return the gift's label id, creating the label if it has none."""
+    _get_gift(gift_id)  # 404 unless you can see it
     db = get_db()
     gift = db.execute("SELECT box_id, season, location_id FROM gifts WHERE id = ?", (gift_id,)).fetchone()
     if gift is None:
@@ -157,7 +169,7 @@ def ensure_label(gift_id):
 @bp.route("/gifts")
 def gifts():
     season = request.args.get("season") or str(current_season())
-    where, params = [], []
+    where, params = [visible("g")], []
     if season != "all":
         where.append("g.season = ?")
         params.append(int(season))
@@ -209,13 +221,14 @@ def gift_new():
         data["box_id"] = _resolve_label(request.form)
         stamp = now_iso()
         db = get_db()
-        cols = list(data) + ["season", "created_at", "updated_at"]
+        cols = list(data) + ["season", "created_at", "updated_at", "created_by"]
         cur = db.execute(
             f"INSERT INTO gifts({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
-            list(data.values()) + [season, stamp, stamp],
+            list(data.values()) + [season, stamp, stamp, current_user()["id"]],
         )
-        db.commit()
         gift_id = cur.lastrowid
+        _save_shares(gift_id)
+        db.commit()
         _save_receipts(gift_id)
         flash(f"Saved “{data['title']}”.", "ok")
         if request.form.get("again"):
@@ -229,6 +242,20 @@ def gift_new():
     return render_template("gift_form.html", gift=prefill, form={}, **lookups())
 
 
+def _save_shares(gift_id):
+    """"Also share with": other logins that may see this one gift. Caller commits."""
+    db = get_db()
+    me = current_user()["id"]
+    wanted = {int(u) for u in request.form.getlist("share") if u.isdigit() and int(u) != me}
+    db.execute("DELETE FROM gift_shares WHERE gift_id = ?", (gift_id,))
+    db.executemany("INSERT INTO gift_shares(gift_id, user_id) SELECT ?, id FROM users WHERE id = ?",
+                   [(gift_id, u) for u in wanted])
+
+
+def _shared_with(gift_id):
+    return [r["user_id"] for r in get_db().execute("SELECT user_id FROM gift_shares WHERE gift_id = ?", (gift_id,))]
+
+
 def _carry_over(form):
     """Fields worth keeping when entering several gifts from one order."""
     keep = {k: form.get(k) for k in ("store", "purchased_on", "order_number", "giver_id")}
@@ -236,7 +263,7 @@ def _carry_over(form):
 
 
 def _get_gift(gift_id):
-    row = get_db().execute(GIFT_SELECT + " WHERE g.id = ?", (gift_id,)).fetchone()
+    row = get_db().execute(GIFT_SELECT + f" WHERE g.id = ? AND {visible('g')}", (gift_id,)).fetchone()
     if row is None:
         abort(404)
     return row
@@ -252,9 +279,13 @@ def gift_detail(gift_id):
     label = None
     if gift["box_id"]:
         label = db.execute("SELECT * FROM boxes WHERE id = ?", (gift["box_id"],)).fetchone()
-    shares = db.execute("SELECT id, title FROM gifts WHERE box_id = ? AND id != ? ORDER BY title",
-                        (gift["box_id"], gift_id)).fetchall() if label else []
-    return render_template("gift_detail.html", gift=gift, receipts=receipts, label=label, shares=shares)
+    shares = db.execute(f"SELECT id, title FROM gifts g WHERE box_id = ? AND id != ? AND {visible('g')} "
+                        "ORDER BY title", (gift["box_id"], gift_id)).fetchall() if label else []
+    shared_with = db.execute(
+        "SELECT u.username FROM gift_shares s JOIN users u ON u.id = s.user_id WHERE s.gift_id = ? ORDER BY u.username",
+        (gift_id,)).fetchall()
+    return render_template("gift_detail.html", gift=gift, receipts=receipts, label=label, shares=shares,
+                           shared_with=shared_with)
 
 
 @bp.route("/gifts/<int:gift_id>/label", methods=["POST"])
@@ -284,17 +315,19 @@ def gift_edit(gift_id):
         )
         if gift["box_id"] != data["box_id"]:
             drop_label_if_empty(gift["box_id"])
+        _save_shares(gift_id)
         db.commit()
         _save_receipts(gift_id)
         flash("Saved.", "ok")
         return redirect(url_for("views.gift_detail", gift_id=gift_id))
     receipts = get_db().execute("SELECT * FROM receipts WHERE gift_id = ?", (gift_id,)).fetchall()
-    return render_template("gift_form.html", gift=gift, form={}, receipts=receipts,
+    return render_template("gift_form.html", gift=gift, form={}, receipts=receipts, shared=_shared_with(gift_id),
                            **lookups(gift["season"]))
 
 
 @bp.route("/gifts/<int:gift_id>/status", methods=["POST"])
 def gift_status(gift_id):
+    _get_gift(gift_id)
     status = request.form.get("status")
     if status not in STATUS_LABELS:
         abort(400)
@@ -355,7 +388,8 @@ def receipt_upload(gift_id):
 
 @bp.route("/receipts/<int:receipt_id>")
 def receipt_file(receipt_id):
-    row = get_db().execute("SELECT * FROM receipts WHERE id = ?", (receipt_id,)).fetchone()
+    row = get_db().execute(f"SELECT r.* FROM receipts r JOIN gifts g ON g.id = r.gift_id "
+                           f"WHERE r.id = ? AND {visible('g')}", (receipt_id,)).fetchone()
     if row is None:
         abort(404)
     ext = row["stored_name"].rsplit(".", 1)[-1]
@@ -375,7 +409,8 @@ def receipt_file(receipt_id):
 @bp.route("/receipts/<int:receipt_id>/delete", methods=["POST"])
 def receipt_delete(receipt_id):
     db = get_db()
-    row = db.execute("SELECT * FROM receipts WHERE id = ?", (receipt_id,)).fetchone()
+    row = db.execute(f"SELECT r.* FROM receipts r JOIN gifts g ON g.id = r.gift_id "
+                     f"WHERE r.id = ? AND {visible('g')}", (receipt_id,)).fetchone()
     if row is None:
         abort(404)
     (Path(current_app.config["RECEIPT_DIR"]) / row["stored_name"]).unlink(missing_ok=True)
@@ -395,7 +430,10 @@ LEFT JOIN gifts g ON g.box_id = b.id
 
 
 def _get_label(label_id):
-    row = get_db().execute(LABEL_SELECT + " WHERE b.id = ? GROUP BY b.id", (label_id,)).fetchone()
+    require_label(label_id)
+    row = get_db().execute(LABEL_SELECT.replace("LEFT JOIN gifts g ON g.box_id = b.id",
+                                                f"LEFT JOIN gifts g ON g.box_id = b.id AND {visible('g')}")
+                           + " WHERE b.id = ? GROUP BY b.id", (label_id,)).fetchone()
     if row is None:
         abort(404)
     return row
@@ -410,7 +448,7 @@ def boxes():
 @bp.route("/labels/<int:label_id>")
 def label_detail(label_id):
     label = _get_label(label_id)
-    gifts = get_db().execute(GIFT_SELECT + " WHERE g.box_id = ? ORDER BY recipient, g.title",
+    gifts = get_db().execute(GIFT_SELECT + f" WHERE g.box_id = ? AND {visible('g')} ORDER BY recipient, g.title",
                              (label_id,)).fetchall()
     return render_template("label_detail.html", label=label, gifts=gifts)
 
@@ -422,7 +460,8 @@ def label_by_token(token):
     row = db.execute("SELECT id FROM boxes WHERE token = ?", (token,)).fetchone()
     if row is None:
         abort(404)
-    gifts = db.execute("SELECT id FROM gifts WHERE box_id = ? LIMIT 2", (row["id"],)).fetchall()
+    require_label(row["id"])
+    gifts = db.execute(f"SELECT id FROM gifts g WHERE box_id = ? AND {visible('g')} LIMIT 2", (row["id"],)).fetchall()
     if len(gifts) == 1:
         return redirect(url_for("views.gift_detail", gift_id=gifts[0]["id"]))
     return redirect(url_for("views.label_detail", label_id=row["id"]))
@@ -431,6 +470,8 @@ def label_by_token(token):
 @bp.route("/labels/<int:label_id>/delete", methods=["POST"])
 def label_delete(label_id):
     label = _get_label(label_id)
+    if label_access(label_id)[2]:
+        abort(404)  # someone else's gift is on it too
     db = get_db()
     db.execute("UPDATE gifts SET box_id = NULL WHERE box_id = ?", (label_id,))
     db.execute("DELETE FROM boxes WHERE id = ?", (label_id,))
@@ -444,9 +485,9 @@ def label_delete(label_id):
 @bp.route("/export/gifts.csv")
 def export_csv():
     season = request.args.get("season") or str(current_season())
-    where, params = "", []
+    where, params = f" WHERE {visible('g')}", []
     if season != "all":
-        where, params = " WHERE g.season = ?", [int(season)]
+        where, params = where + " AND g.season = ?", [int(season)]
     rows = get_db().execute(GIFT_SELECT + where + " ORDER BY g.season, recipient, g.title", params).fetchall()
     symbol = get_settings().get("currency", "$")
     buf = io.StringIO()

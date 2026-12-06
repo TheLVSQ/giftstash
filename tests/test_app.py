@@ -362,3 +362,172 @@ def test_money_parsing():
     assert format_money(123450) == "$1,234.50"
     with pytest.raises(ValueError):
         parse_money("abc")
+
+
+# --- logins, groups and who sees what -------------------------------------------
+
+KELLY_PW = "kelly password 1"
+
+
+def login(client, username, password):
+    client.post("/logout", data={"csrf_token": tok(client)}) if client.get("/").status_code == 200 else None
+    r = client.post("/login", data={"csrf_token": csrf(client), "username": username, "password": password})
+    assert r.status_code == 302 and "/login" not in r.headers["Location"], f"login {username} failed"
+
+
+def ids_by_name(app):
+    with app.app_context():
+        from giftstash.db import get_db
+        return {r["name"]: r["id"] for r in get_db().execute("SELECT id, name FROM people")}
+
+
+@pytest.fixture()
+def family(app, client):
+    """Luke (admin, set up first) and Kelly logins; Mom & Dad group; kids Ava and West."""
+    code = open(app.config["DATA_DIR"] + "/setup-code.txt").read().strip()
+    t = csrf(client, "/setup")
+    client.post("/setup", data={"csrf_token": t, "setup_code": code, "username": "luke", "person_name": "Luke",
+                                "password": PASSWORD, "password2": PASSWORD})
+    for name in ("Kelly", "Ava", "West"):
+        add_person(client, name)
+    ids = ids_by_name(app)
+    client.post("/people", data={"csrf_token": tok(client), "name": "Mom & Dad", "is_group": "1",
+                                 "member": [ids["Luke"], ids["Kelly"]]})
+    client.post("/people", data={"csrf_token": tok(client), "name": "Santa"})
+    client.post("/settings", data={"csrf_token": tok(client), "section": "logins", "new_username": "kelly",
+                                   "new_password": KELLY_PW, "new_person": ids["Kelly"]})
+    return ids_by_name(app)
+
+
+def gift(client, title, to, frm, **extra):
+    return add_gift(client, title, recipient_id=to, giver_id=frm, **extra)
+
+
+def test_setup_links_first_login_to_a_person(app, family):
+    with app.app_context():
+        from giftstash.db import get_db
+        rows = {r["username"]: r for r in get_db().execute("SELECT * FROM users")}
+    assert rows["luke"]["is_admin"] == 1 and rows["luke"]["person_id"] == family["Luke"]
+    assert rows["kelly"]["is_admin"] == 0 and rows["kelly"]["person_id"] == family["Kelly"]
+
+
+def test_each_login_sees_only_gifts_it_gives(app, client, family):
+    f = family
+    group = gift(client, "Bike", f["West"], f["Mom & Dad"], price="100")
+    solo = gift(client, "Book", f["Ava"], f["Luke"], price="10")
+    for_kelly = gift(client, "Necklace", f["Kelly"], f["Mom & Dad"], price="50")
+    santa = gift(client, "Socks", f["Ava"], f["Santa"])
+    shared = gift(client, "Puzzle", f["Ava"], f["Luke"], share=[2])
+    for g_id in (group, solo, for_kelly, santa, shared):
+        print_label(client, g_id)
+
+    login(client, "kelly", KELLY_PW)
+    seen = {g_id: client.get(f"/gifts/{g_id}").status_code for g_id in (group, solo, for_kelly, santa, shared)}
+    assert seen == {group: 200, solo: 404, for_kelly: 404, santa: 404, shared: 200}
+    listing = client.get("/gifts").get_data(as_text=True)
+    assert "Bike" in listing and "Puzzle" in listing
+    assert "Book" not in listing and "Necklace" not in listing and "Socks" not in listing
+    assert "Necklace" not in client.get("/export/gifts.csv").get_data(as_text=True)
+    dash = client.get("/").get_data(as_text=True)
+    assert "$100.00" in dash and "$160.00" not in dash and "$150.00" not in dash  # Bike only, not Book/Necklace
+    with app.app_context():
+        from giftstash.db import get_db
+        tokens = {r["title"]: (r["box_id"], r["token"]) for r in get_db().execute(
+            "SELECT g.title, g.box_id, b.token FROM gifts g JOIN boxes b ON b.id = g.box_id")}
+    # Scanning: the group's label opens the gift; Luke's solo and Kelly's own gift don't exist for her.
+    assert client.get(f"/b/{tokens['Bike'][1]}").headers["Location"] == f"/gifts/{group}"
+    for title in ("Book", "Necklace"):
+        label_id, token = tokens[title]
+        assert client.get(f"/b/{token}").status_code == 404
+        assert client.get(f"/labels/{label_id}").status_code == 404
+        assert client.get(f"/labels/{label_id}/image.png").status_code == 404
+        assert client.get(f"/labels/print?box={label_id}").status_code == 404
+
+    # Kelly's own gift for Luke stays hidden from Luke.
+    watch = gift(client, "Watch", f["Luke"], f["Kelly"])
+    login(client, "luke", PASSWORD)
+    assert client.get(f"/gifts/{watch}").status_code == 404
+    assert client.get(f"/gifts/{santa}").status_code == 200  # Luke added it
+
+
+def test_nobody_sees_a_gift_for_themselves_even_if_shared(app, client, family):
+    f = family
+    g_id = gift(client, "Necklace", f["Kelly"], f["Luke"], share=[2])
+    login(client, "kelly", KELLY_PW)
+    assert client.get(f"/gifts/{g_id}").status_code == 404
+
+
+def test_receipts_follow_the_gift(app, client, family):
+    f = family
+    g_id = add_gift(client, "Book", recipient_id=f["Ava"], giver_id=f["Luke"])
+    client.post(f"/gifts/{g_id}/receipts", data={"csrf_token": tok(client),
+                "receipts": (io.BytesIO(b"%PDF-1.4"), "r.pdf")}, content_type="multipart/form-data")
+    with app.app_context():
+        from giftstash.db import get_db
+        rid = get_db().execute("SELECT id FROM receipts").fetchone()[0]
+    login(client, "kelly", KELLY_PW)
+    assert client.get(f"/receipts/{rid}").status_code == 404
+
+
+def test_cannot_share_a_label_holding_someone_elses_gift(app, client, family):
+    f = family
+    solo = gift(client, "Book", f["Ava"], f["Luke"])
+    label = print_label(client, solo)
+    login(client, "kelly", KELLY_PW)
+    mine = gift(client, "Ball", f["Ava"], f["Kelly"], label_id=label)
+    with app.app_context():
+        from giftstash.db import get_db
+        assert get_db().execute("SELECT box_id FROM gifts WHERE id = ?", (mine,)).fetchone()[0] is None
+
+
+def test_only_admins_change_app_settings(app, client, family):
+    login(client, "kelly", KELLY_PW)
+    r = client.post("/settings", data={"csrf_token": tok(client), "section": "general", "season": "1999"})
+    assert r.status_code == 403
+    r = client.post("/settings", data={"csrf_token": tok(client), "section": "password", "current": KELLY_PW,
+                                       "new": "a brand new one", "new2": "a brand new one"})
+    assert r.status_code == 302
+    login(client, "kelly", "a brand new one")
+    assert "Logins" not in client.get("/settings").get_data(as_text=True)
+
+
+def test_a_person_with_a_login_cannot_become_a_group(app, client, family):
+    f = family
+    client.post(f"/people/{f['Luke']}", data={"csrf_token": tok(client), "name": "Luke", "group_form": "1",
+                                               "is_group": "1", "member": [f["Kelly"]]})
+    with app.app_context():
+        from giftstash.db import get_db
+        assert get_db().execute("SELECT is_group FROM people WHERE id = ?", (f["Luke"],)).fetchone()[0] == 0
+
+
+def test_reset_password_command(app, client, family):
+    result = app.test_cli_runner().invoke(args=["reset-password", "kelly"])
+    assert result.exit_code == 0
+    new = result.output.split(": ", 1)[1].split()[0]
+    login(client, "kelly", new)
+
+
+def test_upgrade_from_single_owner_database(tmp_path):
+    """A v1 database (one owner) keeps working: owner -> admin login, gifts stay theirs."""
+    import sqlite3
+    from werkzeug.security import generate_password_hash
+    from giftstash.db import SCHEMA_V1
+    path = tmp_path / "giftstash.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(SCHEMA_V1)
+    conn.execute("INSERT INTO owner VALUES (1, 'luke', ?, '2026-12-04')", (generate_password_hash(PASSWORD),))
+    conn.execute("INSERT INTO people(name) VALUES ('Mom and Dad')")
+    conn.execute("INSERT INTO gifts(season, title, giver_id, status, created_at, updated_at) "
+                 "VALUES (2026, 'Telescope', 1, 'arrived', 'x', 'x')")
+    conn.execute("PRAGMA user_version = 1")
+    conn.commit()
+    conn.close()
+    app = create_app({"DATA_DIR": str(tmp_path), "TESTING": True})
+    c = app.test_client()
+    login(c, "luke", PASSWORD)
+    assert "Telescope" in c.get("/gifts").get_data(as_text=True)
+    with app.app_context():
+        from giftstash.db import get_db
+        db = get_db()
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert db.execute("SELECT is_admin FROM users WHERE username = 'luke'").fetchone()[0] == 1
