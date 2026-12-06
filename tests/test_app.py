@@ -531,3 +531,25 @@ def test_upgrade_from_single_owner_database(tmp_path):
         db = get_db()
         assert db.execute("PRAGMA user_version").fetchone()[0] == 2
         assert db.execute("SELECT is_admin FROM users WHERE username = 'luke'").fetchone()[0] == 1
+
+
+def test_editing_a_gift_shared_with_you_keeps_your_access(app, client, family):
+    f = family
+    g_id = gift(client, "Puzzle", f["Ava"], f["Luke"], share=[2])
+    login(client, "kelly", KELLY_PW)
+    r = client.post(f"/gifts/{g_id}/edit", data={"csrf_token": tok(client), "title": "Puzzle 1000",
+                                                "recipient_id": f["Ava"], "giver_id": f["Luke"], "status": "arrived"})
+    assert r.status_code == 302
+    assert client.get(f"/gifts/{g_id}").status_code == 200
+
+
+def test_only_admins_create_groups(app, client, family):
+    login(client, "kelly", KELLY_PW)
+    client.post("/people", data={"csrf_token": tok(client), "name": "Kelly & Luke", "is_group": "1",
+                                 "member": [family["Luke"]]})
+    with app.app_context():
+        from giftstash.db import get_db
+        db = get_db()
+        row = db.execute("SELECT id, is_group FROM people WHERE name = 'Kelly & Luke'").fetchone()
+        assert row["is_group"] == 0
+        assert db.execute("SELECT COUNT(*) FROM group_members WHERE group_id = ?", (row["id"],)).fetchone()[0] == 0

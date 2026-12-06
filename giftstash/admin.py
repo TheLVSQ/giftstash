@@ -29,7 +29,8 @@ def people():
                 budget = None
                 flash("Budget must be a number; saved without one.", "error")
             count = db.execute("SELECT COUNT(*) FROM people").fetchone()[0]
-            is_group = bool(request.form.get("is_group"))
+            # Group membership decides who sees a group's gifts, so only an admin sets it.
+            is_group = bool(request.form.get("is_group")) and bool(current_user()["is_admin"])
             try:
                 pid = add_person(name, request.form.get("relation", "").strip() or None, budget,
                                  PALETTE[count % len(PALETTE)], is_group=is_group)

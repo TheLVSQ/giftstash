@@ -217,7 +217,8 @@ def gift_new():
         if errors:
             for e in errors:
                 flash(e, "error")
-            return render_template("gift_form.html", gift=data, form=request.form, **lookups())
+            return render_template("gift_form.html", gift=data, form=request.form,
+                                   shared=[int(u) for u in request.form.getlist("share") if u.isdigit()], **lookups())
         data["box_id"] = _resolve_label(request.form)
         stamp = now_iso()
         db = get_db()
@@ -247,7 +248,8 @@ def _save_shares(gift_id):
     db = get_db()
     me = current_user()["id"]
     wanted = {int(u) for u in request.form.getlist("share") if u.isdigit() and int(u) != me}
-    db.execute("DELETE FROM gift_shares WHERE gift_id = ?", (gift_id,))
+    # Your own share (if this gift was shared with you) isn't on the form; keep it.
+    db.execute("DELETE FROM gift_shares WHERE gift_id = ? AND user_id != ?", (gift_id, me))
     db.executemany("INSERT INTO gift_shares(gift_id, user_id) SELECT ?, id FROM users WHERE id = ?",
                    [(gift_id, u) for u in wanted])
 
@@ -305,6 +307,7 @@ def gift_edit(gift_id):
             for e in errors:
                 flash(e, "error")
             return render_template("gift_form.html", gift=dict(gift) | data, form=request.form,
+                                   shared=[int(u) for u in request.form.getlist("share") if u.isdigit()],
                                    **lookups(gift["season"]))
         data["box_id"] = _resolve_label(request.form, gift)
         data["updated_at"] = now_iso()
