@@ -17,6 +17,8 @@
 <form method="post" action="{{ url_for('labels.prepare') }}" id="print-form">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="custom" value="1">
+  {# Enter in a text box presses the form's first button: keep that "Preview & print". #}
+  <button type="submit" class="visually-hidden" tabindex="-1" aria-hidden="true">Preview &amp; print</button>
   <div class="grid two">
     <div class="card table-wrap">
       <h2>Gifts</h2>
@@ -38,7 +40,9 @@
         {% endfor %}
         </tbody>
       </table>
-      <p class="small muted">Gifts on a shared label print one label between them. Ideas aren't listed until you buy them.</p>
+      <div class="actions"><button type="submit" class="secondary" formaction="{{ url_for('labels.combine') }}"
+        data-confirm-click="Put all the ticked gifts on one label? If two of them already have printed labels, one of those stickers stops working.">Put ticked gifts on one label</button></div>
+      <p class="small muted">Gifts in one package can share a label: tick them, then press the button above. Gifts on a shared label print one label between them. Ideas aren't listed until you buy them.</p>
     </div>
     <div class="card" id="print">
       <h2>Print</h2>

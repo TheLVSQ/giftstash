@@ -11,7 +11,7 @@
   <div class="actions">
     <form method="post" action="{{ url_for('views.gift_label', gift_id=gift.id) }}" class="inline">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button type="submit" class="secondary">🖨 {{ 'Print label again' if label else 'Print label' }}</button>
+      <button type="submit" class="secondary">🖨 {{ 'Print label again' if label and label.label_printed_at else 'Print label' }}</button>
     </form>
     <a class="btn" href="{{ url_for('views.gift_edit', gift_id=gift.id) }}">Edit</a>
     <form method="post" action="{{ url_for('views.gift_delete', gift_id=gift.id) }}" data-confirm="Delete this gift and its receipts?" class="inline">

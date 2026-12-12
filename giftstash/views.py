@@ -67,6 +67,14 @@ def lookups(season=None):
             "ORDER BY b.code",
             (season,),
         ).fetchall(),
+        # Gifts with no label yet (it's made on first print), newest first, so a gift
+        # entered a minute ago can still share a label with the next one.
+        "unlabelled": db.execute(
+            "SELECT g.id, g.title, p.name AS recipient FROM gifts g LEFT JOIN people p ON p.id = g.recipient_id "
+            f"WHERE g.box_id IS NULL AND g.season = ? AND g.status != 'idea' AND {visible('g')} "
+            "ORDER BY g.id DESC",
+            (season,),
+        ).fetchall(),
         # Other logins a gift can be shared with.
         "other_logins": db.execute(
             "SELECT u.id, u.username, u.person_id, p.name AS person FROM users u "
@@ -130,8 +138,24 @@ def _label_gift_count(label_id, db=None):
 
 
 def _resolve_label(form, gift=None):
-    """The gift form's "Label" choice: "" = its own label, or the id of a label to share."""
-    chosen = _int_or_none(form.get("label_id"))
+    """The gift form's "Label" choice: "" = its own label, the id of a label to share,
+    or "g<id>" = share with a gift that has no label yet (one is made for both now)."""
+    raw = (form.get("label_id") or "").strip()
+    if raw[:1] == "g" and raw[1:].isdigit():
+        other = _visible_gift_row(int(raw[1:]))
+        if other is not None and other["box_id"]:
+            raw = str(other["box_id"])  # it has a label: same checks as picking that label
+        elif other is not None and (gift is None or other["id"] != gift["id"]):
+            db = get_db()
+            # Editing a gift whose label is its own: the other gift joins that label,
+            # so a sticker that's already on this gift keeps working.
+            if gift is not None and gift["box_id"] and _label_gift_count(gift["box_id"]) == 1:
+                label_id = gift["box_id"]
+            else:
+                label_id = create_box(other["season"], location_id=other["location_id"])
+            db.execute("UPDATE gifts SET box_id = ? WHERE id = ?", (label_id, other["id"]))
+            return label_id
+    chosen = _int_or_none(raw)
     if chosen:
         exists, _seen, hidden = label_access(chosen)
         if exists and not hidden:  # only share a label whose gifts you can all see
@@ -142,11 +166,44 @@ def _resolve_label(form, gift=None):
     return None
 
 
+def _visible_gift_row(gift_id):
+    return get_db().execute(f"SELECT g.id, g.box_id, g.season, g.location_id FROM gifts g "
+                            f"WHERE g.id = ? AND {visible('g')}", (gift_id,)).fetchone()
+
+
 def drop_label_if_empty(label_id):
     """A label with no gift on it has nothing to show, so it goes. Caller commits."""
     db = get_db()
     if label_id and _label_gift_count(label_id, db) == 0:
         db.execute("DELETE FROM boxes WHERE id = ?", (label_id,))
+
+
+def combine_labels(gift_ids):
+    """Put these gifts (ones you can see) on one label. Returns (label_id, codes of printed
+    labels that no gift uses any more). Keeps a printed label if there is one, so a sticker
+    already on a box still works. Caller commits."""
+    db = get_db()
+    rows = [r for r in (_visible_gift_row(i) for i in dict.fromkeys(gift_ids)) if r is not None]
+    if not rows:
+        return None, []
+    current = {r["box_id"] for r in rows if r["box_id"]}
+    labels = db.execute(
+        f"SELECT b.id, b.code, b.label_printed_at, COUNT(g.id) AS n FROM boxes b LEFT JOIN gifts g ON g.box_id = b.id "
+        f"WHERE b.id IN ({','.join('?' * len(current))}) GROUP BY b.id", list(current)).fetchall() if current else []
+    # Only use a label whose gifts you can all see; never move someone else's gifts onto yours.
+    usable = [b for b in labels if not label_access(b["id"])[2]]
+    if usable:
+        target = sorted(usable, key=lambda b: (b["label_printed_at"] is None, -b["n"], b["id"]))[0]["id"]
+    else:
+        target = create_box(rows[0]["season"], location_id=rows[0]["location_id"])
+    db.executemany("UPDATE gifts SET box_id = ? WHERE id = ?", [(target, r["id"]) for r in rows])
+    lost = []
+    for b in labels:
+        if b["id"] != target and _label_gift_count(b["id"], db) == 0:
+            if b["label_printed_at"]:
+                lost.append(b["code"])
+            drop_label_if_empty(b["id"])
+    return target, lost
 
 
 def ensure_label(gift_id):

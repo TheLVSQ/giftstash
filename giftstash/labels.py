@@ -92,6 +92,32 @@ def prepare():
     return redirect(url_for("labels.print_labels", box=label_ids, back=url_for("labels.index"), **opts))
 
 
+@bp.route("/labels/combine", methods=["POST"])
+def combine():
+    """Put the ticked gifts (Labels page) or the labels being previewed on one label."""
+    from .views import combine_labels
+    db = get_db()
+    gift_ids = [int(i) for i in request.form.getlist("gift") if i.isdigit()]
+    box_ids = [int(i) for i in request.form.getlist("box") if i.isdigit()]
+    for b in box_ids:
+        require_label(b)
+        gift_ids += [r["id"] for r in db.execute(f"SELECT id FROM gifts g WHERE box_id = ? AND {visible('g')}", (b,))]
+    opts = {k: request.form.get(k) for k in PRINT_OPTIONS if request.form.get(k)}
+    if len(set(gift_ids)) < 2:
+        flash("Tick two or more gifts to put them on one label.", "error")
+        return redirect(url_for("labels.index", gift=gift_ids, **opts) + "#print")
+    label_id, lost = combine_labels(gift_ids)
+    db.commit()
+    code = db.execute("SELECT code FROM boxes WHERE id = ?", (label_id,)).fetchone()["code"]
+    flash(f"{len(set(gift_ids))} gifts are on one label now: {code}.", "ok")
+    if lost:
+        flash(f"Label {', '.join(lost)} was printed and now opens nothing. Stick {code} over it.", "error")
+    if request.form.get("preview"):
+        return redirect(url_for("labels.print_labels", box=label_id,
+                                back=safe_next(request.form.get("back")) or url_for("labels.index"), **opts))
+    return redirect(url_for("labels.index", gift=gift_ids, size=opts.get("size")))  # top, where the message shows
+
+
 def _layout(size, code_len=7):
     """Work out QR and font sizes in the label's own unit (in or mm)."""
     w, h, unit = size["width"], size["height"], size["unit"]

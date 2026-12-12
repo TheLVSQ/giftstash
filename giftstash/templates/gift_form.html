@@ -47,11 +47,17 @@
     {% set cur = (gift.box_id or '')|string %}
     {% set choices = [] %}
     {% for l in labels %}{% if not (editing and l.id|string == cur and l.n == 1) %}{% set _ = choices.append(l) %}{% endif %}{% endfor %}
-    {% if choices %}
+    {% set others = (unlabelled or [])|rejectattr('id', 'equalto', gift.id if editing else none)|list %}
+    {% if choices or others %}
     <div><label for="label_id">Label</label>
       <select id="label_id" name="label_id">
         <option value="">Its own label</option>
-        {% for l in choices %}<option value="{{ l.id }}" {{ 'selected' if l.id|string == cur }}>Same label as {{ l.code }} · {{ (l.titles or 'no gift yet')|truncate(40, True) }}</option>{% endfor %}
+        {% if others %}<optgroup label="Same label as a gift with no label yet">
+          {% for o in others %}<option value="g{{ o.id }}" {{ 'selected' if 'g' ~ o.id == (form.label_id if form.label_id is defined else '') }}>{{ o.title|truncate(40, True) }}{% if o.recipient %} · for {{ o.recipient }}{% endif %}</option>{% endfor %}
+        </optgroup>{% endif %}
+        {% if choices %}<optgroup label="Same label as…">
+          {% for l in choices %}<option value="{{ l.id }}" {{ 'selected' if l.id|string == cur }}>{{ l.code }} · {{ (l.titles or 'no gift yet')|truncate(40, True) }}</option>{% endfor %}
+        </optgroup>{% endif %}
       </select>
       <div class="field-help">Several gifts in one package? Put them on one label.</div></div>
     {% endif %}

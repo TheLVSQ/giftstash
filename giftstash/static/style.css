@@ -160,6 +160,7 @@ details.add-size summary { cursor: pointer; color: var(--green); font-weight: 60
 
 /* per-label tools on the print sheet (copy, image) */
 .label-item { display: flex; flex-direction: column; gap: .4rem; }
+.combine-box { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; }
 .label-tools { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; max-width: 100%; }
 .label-tools input { font-family: ui-monospace, Menlo, monospace; font-size: 13px; padding: .3rem .45rem; flex: 1 1 100%; }
 .label-tools .copied { color: var(--green); font-size: .8rem; font-weight: 600; }
@@ -204,3 +205,5 @@ details.group-pick summary::-webkit-details-marker { display: none; }
   .btn, button { min-height: 40px; }
   .btn.small, button.small, button.link { min-height: 0; }
 }
+
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

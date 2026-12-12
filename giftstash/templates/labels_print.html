@@ -60,6 +60,24 @@
         </form>
       </div>
     </div>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for cat, msg in messages %}<div class="flash {{ cat }}">{{ msg }}</div>{% endfor %}
+    {% endwith %}
+    {% if labels|length > 1 %}
+    <form method="post" action="{{ url_for('labels.combine') }}" class="card small combine-box"
+          data-confirm="Put the gifts from all {{ labels|length }} labels on one label?">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="preview" value="1">
+      <input type="hidden" name="back" value="{{ back }}">
+      <input type="hidden" name="size" value="{{ size.id }}">
+      <input type="hidden" name="custom" value="1">
+      {% for k in ('code', 'location', 'initials') %}{% if opts['label_show_' ~ k] == '1' %}<input type="hidden" name="show_{{ k }}" value="1">{% endif %}{% endfor %}
+      {% if opts.label_extra_text %}<input type="hidden" name="extra_text" value="{{ opts.label_extra_text }}">{% endif %}
+      {% for l in labels %}<input type="hidden" name="box" value="{{ l.box.id }}">{% endfor %}
+      <span>All in one package?</span>
+      <button type="submit" class="secondary">Combine into one label</button>
+    </form>
+    {% endif %}
     {% if base_is_local %}
     <div class="notice">⚠️ These QR codes point to <code>{{ base_url }}</code>. A phone can't open that. Set the <a href="{{ url_for('admin.settings') }}#general">address for QR codes</a> first.</div>
     {% endif %}

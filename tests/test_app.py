@@ -160,6 +160,70 @@ def test_shared_label_scan_lists_gifts_and_single_scan_opens_gift(app, authed):
     assert "Socks" in page and "Lip balm" in page
 
 
+def box_ids(app):
+    with app.app_context():
+        from giftstash.db import get_db
+        return {r["title"]: r["box_id"] for r in get_db().execute("SELECT title, box_id FROM gifts")}
+
+
+def test_new_gift_can_share_a_label_with_a_gift_that_has_none(app, authed):
+    a = add_gift(authed, "Socks")
+    form = authed.get("/gifts/new").get_data(as_text=True)
+    assert f'value="g{a}"' in form and "Socks" in form       # listed before any label exists
+    add_gift(authed, "Lip balm", label_id=f"g{a}")
+    ids = box_ids(app)
+    assert ids["Socks"] and ids["Socks"] == ids["Lip balm"] and len(label_rows(app)) == 1
+
+
+def test_editing_onto_an_unlabelled_gift_keeps_your_printed_label(app, authed):
+    a, b = add_gift(authed, "Socks"), add_gift(authed, "Lip balm")
+    label = print_label(authed, a)
+    edit = authed.get(f"/gifts/{a}/edit").get_data(as_text=True)
+    assert f'value="g{b}"' in edit and f'value="g{a}"' not in edit
+    authed.post(f"/gifts/{a}/edit", data={"csrf_token": tok(authed), "title": "Socks", "status": "arrived",
+                                          "label_id": f"g{b}"})
+    assert box_ids(app) == {"Socks": label, "Lip balm": label} and len(label_rows(app)) == 1
+
+
+def test_combine_ticked_gifts_keeps_the_printed_label(app, authed):
+    a, b, c = add_gift(authed, "Socks"), add_gift(authed, "Lip balm"), add_gift(authed, "Kite")
+    print_label(authed, b)
+    printed = print_label(authed, c)
+    with app.app_context():
+        from giftstash.db import get_db
+        get_db().execute("UPDATE boxes SET label_printed_at = '2026-12-01' WHERE id = ?", (printed,))
+        get_db().commit()
+    r = authed.post("/labels/combine", data={"csrf_token": tok(authed), "gift": [a, b, c]})
+    assert r.status_code == 302 and "/labels?" in r.headers["Location"]
+    assert set(box_ids(app).values()) == {printed} and [x["id"] for x in label_rows(app)] == [printed]
+
+
+def test_combine_warns_when_a_printed_label_goes(app, authed):
+    a, b = add_gift(authed, "Socks"), add_gift(authed, "Lip balm")
+    la, lb = print_label(authed, a), print_label(authed, b)
+    with app.app_context():
+        from giftstash.db import get_db
+        get_db().execute("UPDATE boxes SET label_printed_at = '2026-12-01'")
+        get_db().commit()
+    r = authed.post("/labels/combine", data={"csrf_token": tok(authed), "box": [la, lb], "preview": "1",
+                                             "size": "1", "custom": "1", "show_code": "1"})
+    assert "/labels/print?" in r.headers["Location"] and f"box={la}" in r.headers["Location"]
+    html = authed.get(r.headers["Location"]).get_data(as_text=True)
+    assert "opens nothing" in html and html.count('class="label"') == 1
+    assert "Combine into one label" not in html
+
+
+def test_preview_offers_combine_for_several_labels(authed):
+    la, lb = print_label(authed, add_gift(authed, "Socks")), print_label(authed, add_gift(authed, "Kite"))
+    assert "Combine into one label" in authed.get(f"/labels/print?box={la}&box={lb}").get_data(as_text=True)
+
+
+def test_combine_needs_two_gifts(app, authed):
+    a = add_gift(authed, "Socks")
+    r = authed.post("/labels/combine", data={"csrf_token": tok(authed), "gift": [a]}, follow_redirects=True)
+    assert "two or more" in r.get_data(as_text=True) and label_rows(app) == []
+
+
 def test_label_goes_when_its_last_gift_leaves(app, authed):
     a, b = add_gift(authed, "Socks"), add_gift(authed, "Lip balm")
     label = print_label(authed, a)
@@ -553,3 +617,36 @@ def test_only_admins_create_groups(app, client, family):
         row = db.execute("SELECT id, is_group FROM people WHERE name = 'Kelly & Luke'").fetchone()
         assert row["is_group"] == 0
         assert db.execute("SELECT COUNT(*) FROM group_members WHERE group_id = ?", (row["id"],)).fetchone()[0] == 0
+
+
+def test_combine_never_moves_or_uses_someone_elses_label(app, client, family):
+    f = family
+    solo = gift(client, "Book", f["Ava"], f["Luke"])
+    lukes = print_label(client, solo)
+    login(client, "kelly", KELLY_PW)
+    a, b = gift(client, "Ball", f["Ava"], f["Kelly"]), gift(client, "Bat", f["Ava"], f["Kelly"])
+    assert client.post("/labels/combine", data={"csrf_token": tok(client), "box": [lukes], "gift": [a, b]}).status_code == 404
+    client.post("/labels/combine", data={"csrf_token": tok(client), "gift": [a, b, solo]})
+    ids = box_ids(app)
+    assert ids["Book"] == lukes and ids["Ball"] == ids["Bat"] != lukes
+    assert f'value="g{solo}"' not in client.get("/gifts/new").get_data(as_text=True)
+
+
+def test_cannot_join_a_hidden_label_through_a_gift_on_it(app, client, family):
+    f = family
+    bike = gift(client, "Bike", f["West"], f["Mom & Dad"])
+    book = gift(client, "Book", f["Ava"], f["Luke"])
+    label = print_label(client, bike)
+    client.post(f"/gifts/{book}/edit", data={"csrf_token": tok(client), "title": "Book", "status": "arrived",
+                                             "recipient_id": f["Ava"], "giver_id": f["Luke"], "label_id": label})
+    login(client, "kelly", KELLY_PW)
+    mine = gift(client, "Ball", f["Ava"], f["Kelly"], label_id=f"g{bike}")  # Bike she sees; Book she doesn't
+    assert box_ids(app)["Ball"] is None
+
+
+def test_enter_on_labels_page_prints_instead_of_combining(authed):
+    add_gift(authed, "Socks")
+    html = authed.get("/labels").get_data(as_text=True)
+    form = html[html.index('id="print-form"'):]
+    first = re.search(r"<button[^>]*>", form).group(0)
+    assert "formaction" not in first and 'type="submit"' in first
