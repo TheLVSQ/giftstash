@@ -145,6 +145,7 @@ DEFAULT_SETTINGS = {
     "label_show_location": "0",
     "label_show_initials": "0",
     "label_extra_text": "",
+    "tag_greeting": "Happy Holidays",
 }
 
 STATUSES = [

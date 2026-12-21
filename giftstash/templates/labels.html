@@ -68,6 +68,9 @@
       <p><label for="extra_text">Extra line (optional)</label>
         <input id="extra_text" type="text" name="extra_text" maxlength="60" value="{{ settings.label_extra_text }}" placeholder="e.g. Household · Misc"></p>
       <div class="actions"><button type="submit">Preview &amp; print</button></div>
+      <h3>Gift tags</h3>
+      <p class="small muted">For the wrapped gift: To, From, a greeting and the QR. One tag per ticked gift, at the size above.</p>
+      <div class="actions"><button type="submit" class="secondary" formaction="{{ url_for('labels.prepare_tags') }}">🏷 Print gift tags</button></div>
     </div>
   </div>
   {# Phones: the gift list is long, so keep a print button on screen. #}

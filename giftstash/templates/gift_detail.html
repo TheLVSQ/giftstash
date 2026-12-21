@@ -13,6 +13,10 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button type="submit" class="secondary">🖨 {{ 'Print label again' if label and label.label_printed_at else 'Print label' }}</button>
     </form>
+    <form method="post" action="{{ url_for('views.gift_tag', gift_id=gift.id) }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="secondary">🏷 Print gift tag</button>
+    </form>
     <a class="btn" href="{{ url_for('views.gift_edit', gift_id=gift.id) }}">Edit</a>
     <form method="post" action="{{ url_for('views.gift_delete', gift_id=gift.id) }}" data-confirm="Delete this gift and its receipts?" class="inline">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

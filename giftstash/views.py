@@ -355,6 +355,14 @@ def gift_label(gift_id):
                             back=url_for("views.gift_detail", gift_id=gift_id)))
 
 
+@bp.route("/gifts/<int:gift_id>/tag", methods=["POST"])
+def gift_tag(gift_id):
+    """Print a gift tag (To / From / QR) for the wrapped gift. Its QR is the gift's label link."""
+    ensure_label(gift_id)
+    return redirect(url_for("labels.print_tags", gift=gift_id,
+                            back=url_for("views.gift_detail", gift_id=gift_id)))
+
+
 @bp.route("/gifts/<int:gift_id>/edit", methods=["GET", "POST"])
 def gift_edit(gift_id):
     gift = _get_gift(gift_id)

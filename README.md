@@ -52,6 +52,16 @@ Scanning a label opens its gift (or, for a shared label, the list of gifts on it
 
 What's on a label: the QR code and the label code (`BOX-007`). You can optionally add the storage spot, recipients' initials (kids can read these!) or an extra line of text such as "Household · Misc".
 
+## Printing gift tags
+
+A gift tag goes on the wrapped gift: **To**, **From**, a greeting ("Happy Holidays" by default) and a small QR code.
+
+- Press **🏷 Print gift tag** on a gift's page, or tick gifts on **Labels** and press **🏷 Print gift tags**. Each gift gets its own tag.
+- Change the size or the greeting at the top of the tag sheet. The greeting is remembered; leave it empty for none.
+- The QR is the gift's label link, so it opens the gift after you sign in. A gift with no giver or recipient gets a blank line to write on.
+- Tags are black on white, so they print on label printers as well as on paper. Print settings are the same as for labels.
+- Printer that only prints from its own phone app? Under each tag, **Use a printer app** has the tag as a 300 dpi picture to save or share. It uses Georgia, or Liberation Serif (installed in the Docker image); without either it falls back to a plainer built-in font.
+
 ## Privacy and security
 
 - Every page, receipt and QR link requires sign-in. The first login is an admin; add more (e.g. your partner) under **Settings → Logins**.

@@ -97,6 +97,29 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+  // Gift tags: shrink a long name until it fits its line (the server's guess is a starting size).
+  document.querySelectorAll("[data-fit]").forEach((el) => {
+    let size = parseFloat(el.style.fontSize);
+    const unit = el.style.fontSize.replace(/[\d.]/g, "");
+    const text = document.createRange();
+    text.selectNodeContents(el);
+    const room = () => {
+      const cs = getComputedStyle(el);
+      return el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    };
+    for (let i = 0; i < 30 && text.getBoundingClientRect().width > room(); i++) {
+      size *= 0.94;
+      el.style.fontSize = `${size.toFixed(3)}${unit}`;
+    }
+  });
+  // ...and keep "To" the biggest name on the tag.
+  document.querySelectorAll(".tag").forEach((tag) => {
+    const to = tag.querySelector(".to .name"), from = tag.querySelector(".from .name");
+    if (!to || !from) return;
+    const cap = parseFloat(to.style.fontSize) * 0.75;
+    if (parseFloat(from.style.fontSize) > cap) from.style.fontSize = `${cap.toFixed(3)}${to.style.fontSize.replace(/[\d.]/g, "")}`;
+  });
+
   // Print button on the label sheet.
   const printBtn = document.getElementById("print-now");
   if (printBtn) printBtn.addEventListener("click", () => window.print());

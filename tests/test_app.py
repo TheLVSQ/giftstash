@@ -71,7 +71,8 @@ def test_setup_locked_after_owner_exists(app, client):
 
 @pytest.mark.parametrize("path", ["/", "/gifts", "/gifts/new", "/boxes", "/labels", "/people",
                                   "/settings", "/export/gifts.csv", "/receipts/1", "/b/sometoken",
-                                  "/labels/print?box=1", "/labels/1", "/gifts/1", "/labels/1/image.png"])
+                                  "/labels/print?box=1", "/labels/1", "/gifts/1", "/labels/1/image.png",
+                                  "/tags/print?gift=1", "/tags/1/image.png"])
 def test_every_page_needs_login(app, client, path):
     setup_owner(app, client)
     client.post("/logout", data={"csrf_token": tok(client)})
@@ -650,3 +651,105 @@ def test_enter_on_labels_page_prints_instead_of_combining(authed):
     form = html[html.index('id="print-form"'):]
     first = re.search(r"<button[^>]*>", form).group(0)
     assert "formaction" not in first and 'type="submit"' in first
+
+
+# --- gift tags --------------------------------------------------------------
+
+def print_tag(client, gift_id):
+    """Press "Print gift tag" on the gift page; returns the tag sheet's address."""
+    r = client.post(f"/gifts/{gift_id}/tag", data={"csrf_token": tok(client)})
+    assert r.status_code == 302 and "/tags/print?" in r.headers["Location"]
+    return r.headers["Location"]
+
+
+def test_gift_tag_shows_to_from_and_the_label_qr(app, client, family):
+    f = family
+    g_id = gift(client, "Bike", f["West"], f["Mom & Dad"])
+    assert "Print gift tag" in client.get(f"/gifts/{g_id}").get_data(as_text=True)
+    html = client.get(print_tag(client, g_id)).get_data(as_text=True)
+    assert ">West</span>" in html and ">Mom &amp; Dad</span>" in html
+    assert "Happy Holidays" in html and html.count('class="tag"') == 1
+    rows = label_rows(app)
+    assert len(rows) == 1 and rows[0]["label_printed_at"] is None  # a tag doesn't mark the box label printed
+    assert client.get(f"/b/{rows[0]['token']}").headers["Location"] == f"/gifts/{g_id}"
+
+
+def test_gift_tag_without_names_leaves_blank_lines(authed):
+    html = authed.get(print_tag(authed, add_gift(authed, "Kite"))).get_data(as_text=True)
+    assert html.count("&nbsp;</span>") == 2
+
+
+def test_gift_tag_greeting_and_size_are_remembered(app, authed):
+    g_id = add_gift(authed, "Kite")
+    url = print_tag(authed, g_id)
+    html = authed.get(url + "&custom=1&greeting=Merry+Christmas&size=4").get_data(as_text=True)
+    assert "Merry Christmas" in html and "62 × 29 mm" in html and "size: 62.0mm 29.0mm" in html
+    html = authed.get(url).get_data(as_text=True)
+    assert "Merry Christmas" in html and "Happy Holidays" not in html
+    html = authed.get(url + "&custom=1&greeting=").get_data(as_text=True)
+    assert 'class="greeting"' not in html
+
+
+def test_labels_page_prints_one_tag_per_ticked_gift(app, authed):
+    a, b = add_gift(authed, "Socks"), add_gift(authed, "Lip balm")
+    shared = print_label(authed, a)
+    authed.post(f"/gifts/{b}/edit", data={"csrf_token": tok(authed), "title": "Lip balm", "status": "arrived",
+                                          "label_id": shared})
+    assert "Print gift tags" in authed.get("/labels").get_data(as_text=True)
+    r = authed.post("/labels/tags", data={"csrf_token": tok(authed), "gift": [a, b]})
+    assert r.status_code == 302 and "/tags/print?" in r.headers["Location"]
+    html = authed.get(r.headers["Location"]).get_data(as_text=True)
+    assert html.count('class="tag"') == 2  # a shared label still gets a tag per gift
+    r = authed.post("/labels/tags", data={"csrf_token": tok(authed)})
+    assert r.headers["Location"].endswith("/labels")
+    assert "Tick at least one gift" in authed.get("/labels").get_data(as_text=True)
+
+
+def test_gift_tags_follow_who_can_see_the_gift(app, client, family):
+    f = family
+    solo = gift(client, "Book", f["Ava"], f["Luke"])
+    for_kelly = gift(client, "Necklace", f["Kelly"], f["Mom & Dad"])
+    print_label(client, solo)
+    login(client, "kelly", KELLY_PW)
+    for g_id in (solo, for_kelly):  # Luke's own gift, and Kelly's surprise
+        assert client.get(f"/tags/print?gift={g_id}").status_code == 404
+        assert client.post(f"/gifts/{g_id}/tag", data={"csrf_token": tok(client)}).status_code == 404
+
+
+def test_gift_tag_image_is_a_300dpi_png_of_the_right_size(app, authed, monkeypatch):
+    from giftstash import tag_image
+    encoded = []
+    real_make = tag_image.segno.make
+    monkeypatch.setattr(tag_image.segno, "make", lambda data, **kw: encoded.append(data) or real_make(data, **kw))
+    g_id = add_gift(authed, "Kite")
+    html = authed.get(print_tag(authed, g_id)).get_data(as_text=True)
+    assert f"/tags/{g_id}/image.png" in html and "Use a printer app" in html
+    token = label_rows(app)[0]["token"]
+    for name, dims in (("3 × 2 in", (900, 600)), ("4 × 6 in (shipping)", (1200, 1800)), ("62 × 29 mm", (732, 343))):
+        r = authed.get(f"/tags/{g_id}/image.png?size={size_id(app, name)}")
+        assert r.status_code == 200 and r.mimetype == "image/png"
+        assert png_size(r.data) == dims, name
+    assert encoded and all(e.endswith(f"/b/{token}") for e in encoded)
+    assert authed.get("/tags/999/image.png").status_code == 404
+
+
+def test_gift_tag_image_draws_without_system_fonts(app, client, family, monkeypatch):
+    """A server with none of the fonts (e.g. a bare Linux box) still gets a tag, in Pillow's own font."""
+    from giftstash import tag_image
+    monkeypatch.setattr(tag_image, "_font_file", lambda style: None)
+    tag_image._font.cache_clear()
+    try:
+        g_id = gift(client, "Grandma's very long-named present", family["Ava"], family["Mom & Dad"])
+        r = client.get(f"/tags/{g_id}/image.png")
+        assert r.status_code == 200 and png_size(r.data) == (900, 600)
+    finally:
+        tag_image._font.cache_clear()
+
+
+def test_gift_tag_image_follows_who_can_see_the_gift(app, client, family):
+    f = family
+    solo = gift(client, "Book", f["Ava"], f["Luke"])
+    for_kelly = gift(client, "Necklace", f["Kelly"], f["Mom & Dad"])
+    login(client, "kelly", KELLY_PW)
+    for g_id in (solo, for_kelly):
+        assert client.get(f"/tags/{g_id}/image.png").status_code == 404

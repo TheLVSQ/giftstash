@@ -248,3 +248,114 @@ def mark_printed():
         db.commit()
         flash(f"Marked {len(ids)} label(s) as printed.", "ok")
     return redirect(safe_next(request.form.get("back")) or url_for("labels.index"))
+
+
+# --- gift tags ------------------------------------------------------------
+# A tag goes on the wrapped gift: To and From, a greeting, and a small QR.
+# Tags are per gift (a shared label can hold gifts for different people), and
+# the QR is the gift's label link, so it stays an opaque /b/<token> link.
+
+TAG_GREETING_MAX = 40
+
+
+def _tag_layout(size):
+    """Box sizes for a tag in the label's own unit (in or mm). Font sizes come per tag."""
+    w, h, unit = size["width"], size["height"], size["unit"]
+    short = min(w, h)
+    pad = max(0.06 if unit == "in" else 1.5, short * 0.02)     # paper edge to the outer border
+    inner = max(0.09 if unit == "in" else 2.2, short * 0.05)   # outer border to the content
+    gap = 0.08 if unit == "in" else 2.0
+    edge = 2 * (pad + inner)
+    portrait = h > w * 1.15
+    if portrait:
+        qr = min(w * 0.45, h * 0.28)
+        text_w, text_h = w - edge, h - edge - qr - gap
+    else:
+        qr = min(h * 0.55, w * 0.3)
+        text_w, text_h = w - edge - qr - gap, h - edge
+    base = min(text_h, text_w * 0.75)  # keeps a tall tag from getting giant letters
+    r = lambda v: round(v, 3)
+    return {"w": w, "h": h, "unit": unit, "pad": r(pad), "inner": r(inner), "gap": r(gap), "qr": r(qr),
+            "portrait": portrait, "text_w": r(text_w), "base": r(base),
+            "line": 0.022 if unit == "in" else 0.55, "hair": 0.01 if unit == "in" else 0.25,  # frame strokes
+            "greeting_font": r(base * 0.11), "caption_font": r(base * 0.08),
+            "to_font": r(base * 0.25), "from_font": r(base * 0.16), "rule": r(base * 0.1)}
+
+
+def _fit_font(text, max_font, width, em=0.66):
+    """Font size up to max_font at which `text` fits on one line `width` wide (bold serif ~0.66em a letter).
+    A guess: the page shrinks a name that still doesn't fit."""
+    return round(min(max_font, width / (max(len(text), 3) * em)), 3)
+
+
+def _tag_row(gift_id, layout):
+    """What goes on one gift's tag: To, From, the QR link, and starting font sizes."""
+    from .views import GIFT_SELECT, _get_gift, ensure_label
+    gift = _get_gift(gift_id)  # 404 unless you can see it
+    if not gift["box_token"]:  # an old bookmark from before it had a label
+        ensure_label(gift_id)
+        gift = get_db().execute(GIFT_SELECT + " WHERE g.id = ?", (gift_id,)).fetchone()
+    to, frm = gift["recipient"] or "", gift["giver"] or ""
+    return {
+        "gift": gift, "to": to, "from": frm, "url": box_url(gift["box_token"]),
+        # The name shares its line with the "To" / "From" caption.
+        "to_font": _fit_font(to, layout["to_font"], layout["text_w"] - 2.4 * layout["caption_font"]),
+        "from_font": _fit_font(frm, layout["from_font"], layout["text_w"] - 3.6 * layout["caption_font"]),
+    }
+
+
+@bp.route("/labels/tags", methods=["POST"])
+def prepare_tags():
+    """Labels page: print gift tags for the ticked gifts."""
+    from .views import ensure_label
+    ids = list(dict.fromkeys(int(i) for i in request.form.getlist("gift") if i.isdigit()))
+    if not ids:
+        flash("Tick at least one gift to print its tag.", "error")
+        return redirect(url_for("labels.index"))
+    for i in ids:
+        ensure_label(i)
+    return redirect(url_for("labels.print_tags", gift=ids, size=request.form.get("size") or None,
+                            back=url_for("labels.index")))
+
+
+@bp.route("/tags/print")
+def print_tags():
+    ids = list(dict.fromkeys(int(i) for i in request.args.getlist("gift") if i.isdigit()))
+    if not ids:
+        flash("Pick at least one gift to print its tag.", "error")
+        return redirect(url_for("labels.index"))
+    size = _pick_size(request.args.get("size"))
+    layout = _tag_layout(size)
+
+    settings = get_settings()
+    greeting = settings.get("tag_greeting", "")
+    if request.args.get("custom") == "1":  # the form on this page: remember the greeting
+        greeting = request.args.get("greeting", "").strip()[:TAG_GREETING_MAX]
+        if settings.get("tag_greeting") != greeting:
+            set_setting("tag_greeting", greeting)
+
+    tags = [_tag_row(i, layout) for i in ids]
+    for t in tags:
+        t["qr"] = qr_svg(t["url"])
+    db = get_db()
+    sizes = db.execute("SELECT * FROM label_sizes ORDER BY is_default DESC, name").fetchall()
+    url = base_url()
+    return render_template(
+        "tags_print.html", tags=tags, layout=layout, size=size, sizes=sizes, greeting=greeting,
+        greeting_max=TAG_GREETING_MAX, base_url=url,
+        back=safe_next(request.args.get("back")) or url_for("labels.index"),
+        base_is_local=(urlsplit(url).hostname or "").lower() in LOCAL_HOSTS,
+    )
+
+
+@bp.route("/tags/<int:gift_id>/image.png")
+def tag_image(gift_id):
+    """One gift tag as a 300 dpi PNG, for printer apps that print a picture."""
+    from .tag_image import render_tag_png
+    size = _pick_size(request.args.get("size"))
+    layout = _tag_layout(size)
+    tag = _tag_row(gift_id, layout)
+    png = render_tag_png(tag, get_settings().get("tag_greeting", ""), size, layout)
+    resp = Response(png, mimetype="image/png")
+    resp.headers["Content-Disposition"] = f'inline; filename="gift-tag-{gift_id}.png"'
+    return resp
