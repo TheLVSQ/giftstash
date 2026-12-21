@@ -1,7 +1,9 @@
 services:
   giftstash:
+    # The released image. `docker compose pull && docker compose up -d` updates it.
+    # Working on the code? `docker compose up -d --build` builds this checkout instead.
+    image: ghcr.io/thelvsq/giftstash:latest
     build: .
-    image: giftstash:local
     container_name: giftstash
     restart: unless-stopped
     # Run as your own user so the ./data folder stays yours (set PUID/PGID in .env if not 1000).

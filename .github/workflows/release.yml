@@ -1,0 +1,78 @@
+# Tests on every push and pull request.
+# A version tag (v1.2.3) also publishes the Docker image to
+# ghcr.io/thelvsq/giftstash as :1.2.3, :1.2 and :latest, and makes a GitHub Release.
+# How to release: see "Releasing" in the README.
+name: Test and release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - run: uv run pytest -q
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # the GitHub Release
+      packages: write   # the image on ghcr.io
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag matches the version in pyproject.toml
+        run: |
+          want="v$(grep -m1 '^version' pyproject.toml | cut -d'"' -f2)"
+          if [ "$want" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag is $GITHUB_REF_NAME but pyproject.toml says $want. Bump the version first."
+            exit 1
+          fi
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/thelvsq/giftstash  # registry names must be lowercase
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest
+          labels: |
+            org.opencontainers.image.title=GiftStash
+            org.opencontainers.image.description=Self-hosted holiday gift tracker with printable QR labels and gift tags.
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --generate-notes --verify-tag \
+            --notes "Docker image: \`ghcr.io/thelvsq/giftstash:${GITHUB_REF_NAME#v}\` (also \`:latest\`)"

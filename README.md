@@ -12,16 +12,34 @@ It's a small Flask + SQLite app with no external services, no tracking and no Ja
 
 ### Docker (recommended)
 
+Each release is published as `ghcr.io/thelvsq/giftstash` (`:latest`, or a version such as `:0.1.0`), for amd64 and arm64. A `compose.yaml` like this is all you need:
+
+```yaml
+services:
+  giftstash:
+    image: ghcr.io/thelvsq/giftstash:latest
+    container_name: giftstash
+    restart: unless-stopped
+    user: "1000:1000"            # `id -u`:`id -g` of the user who owns ./data
+    ports:
+      - "8000:8000"
+    environment:
+      BASE_URL: http://192.168.1.50:8000   # the address your phone uses
+    volumes:
+      - ./data:/data
+```
+
 ```bash
-git clone https://github.com/<you>/giftstash.git
-cd giftstash
-cp .env.example .env        # set BASE_URL, and PUID/PGID from `id -u` / `id -g`
 mkdir -p data
-docker compose up -d --build
+docker compose up -d
 docker compose logs giftstash | grep "setup code"
 ```
 
 Open `http://<your-server>:8000`, enter the setup code and create your account.
+
+To update: `docker compose pull && docker compose up -d`. The database upgrades itself on start; back up `data/` first if you like.
+
+The `compose.yaml` in this repo does the same and reads settings from `.env` (`cp .env.example .env`). Add `--build` to build from your checkout instead.
 
 ### Without Docker
 
@@ -106,6 +124,13 @@ uv sync
 uv run pytest
 uv run flask --app wsgi run --debug
 ```
+
+## Releasing
+
+1. Set the new version in `pyproject.toml` (e.g. `0.2.0`) and commit it.
+2. Tag and push: `git tag v0.2.0 && git push origin main v0.2.0`.
+
+GitHub Actions runs the tests, builds the image for amd64 and arm64, pushes `:0.2.0`, `:0.2` and `:latest` to `ghcr.io/thelvsq/giftstash`, and creates a GitHub Release with the changes. The tag must match the version in `pyproject.toml`, or nothing is published.
 
 ## License
 
