@@ -58,6 +58,7 @@ A gift tag goes on the wrapped gift: **To**, **From**, a greeting ("Happy Holida
 
 - Press **🏷 Print gift tag** on a gift's page, or tick gifts on **Labels** and press **🏷 Print gift tags**. Each gift gets its own tag.
 - Change the size or the greeting at the top of the tag sheet. The greeting is remembered; leave it empty for none.
+- Want a funny "From"? Edit the gift and fill in **"From" on the gift tag** (e.g. "Your elf"). Only the tag prints it; the dashboard still counts the real giver.
 - The QR is the gift's label link, so it opens the gift after you sign in. A gift with no giver or recipient gets a blank line to write on.
 - Tags are black on white, so they print on label printers as well as on paper. Print settings are the same as for labels.
 - Printer that only prints from its own phone app? Under each tag, **Use a printer app** has the tag as a 300 dpi picture to save or share. It uses Georgia, or Liberation Serif (installed in the Docker image); without either it falls back to a plainer built-in font.

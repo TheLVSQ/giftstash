@@ -25,7 +25,10 @@
         {% if groups %}<optgroup label="Groups">{% for p in groups %}<option value="{{ p.id }}" {{ 'selected' if p.id|string == cur_giver }}>{{ p.name }}</option>{% endfor %}</optgroup>{% endif %}
         <optgroup label="People">{% for p in people|rejectattr('is_group') %}<option value="{{ p.id }}" {{ 'selected' if p.id|string == cur_giver }}>{{ p.name }}</option>{% endfor %}</optgroup>
       </select>
-      <div class="field-help">Who it's "from" on the tag. Everyone in a group (e.g. Mom &amp; Dad) can see the gifts it gives.</div></div>
+      <div class="field-help">Who really gives it: the dashboard counts this. Everyone in a group (e.g. Mom &amp; Dad) can see the gifts it gives.</div></div>
+    <div><label for="tag_from">"From" on the gift tag <span class="muted small">(optional)</span></label>
+      <input id="tag_from" name="tag_from" type="text" maxlength="40" value="{{ gift.tag_from or '' }}" placeholder="e.g. Your elf">
+      <div class="field-help">Printed on the tag instead of the giver's name. Only the tag uses it.</div></div>
     <div><label for="size_id">Gift size</label>
       <select id="size_id" name="size_id">{{ options(sizes, gift.size_id, "Choose…") }}</select></div>
     <div><label for="status">Status</label>

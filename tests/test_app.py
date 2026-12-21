@@ -594,7 +594,7 @@ def test_upgrade_from_single_owner_database(tmp_path):
     with app.app_context():
         from giftstash.db import get_db
         db = get_db()
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 3
         assert db.execute("SELECT is_admin FROM users WHERE username = 'luke'").fetchone()[0] == 1
 
 
@@ -753,3 +753,47 @@ def test_gift_tag_image_follows_who_can_see_the_gift(app, client, family):
     login(client, "kelly", KELLY_PW)
     for g_id in (solo, for_kelly):
         assert client.get(f"/tags/{g_id}/image.png").status_code == 404
+
+
+def test_tag_from_prints_on_the_tag_but_the_giver_still_counts(app, client, family):
+    f = family
+    g_id = gift(client, "Necklace", f["Kelly"], f["Luke"], price="50", tag_from="Your elf")
+    assert "tag says “Your elf”" in client.get(f"/gifts/{g_id}").get_data(as_text=True)
+    html = client.get(print_tag(client, g_id)).get_data(as_text=True)
+    assert ">Your elf</span>" in html and ">Luke</span>" not in html and ">Kelly</span>" in html
+    with app.app_context():
+        from giftstash.db import get_db
+        assert get_db().execute("SELECT giver_id FROM gifts WHERE id = ?", (g_id,)).fetchone()[0] == f["Luke"]
+        assert get_db().execute("SELECT COUNT(*) FROM people WHERE name = 'Your elf'").fetchone()[0] == 0
+    assert "Your elf" not in client.get("/").get_data(as_text=True)  # dashboard: Luke gave it
+    assert "Luke" in client.get("/gifts").get_data(as_text=True)
+    # Clearing it puts the giver back on the tag.
+    client.post(f"/gifts/{g_id}/edit", data={"csrf_token": tok(client), "title": "Necklace", "status": "arrived",
+                                             "recipient_id": f["Kelly"], "giver_id": f["Luke"], "tag_from": ""})
+    assert ">Luke</span>" in client.get(print_tag(client, g_id)).get_data(as_text=True)
+
+
+def test_tag_from_is_in_the_tag_picture(app, authed, monkeypatch):
+    from giftstash import tag_image
+    drawn = []
+    real = tag_image.ImageDraw.ImageDraw.text
+    monkeypatch.setattr(tag_image.ImageDraw.ImageDraw, "text",
+                        lambda self, xy, text, *a, **kw: drawn.append(text) or real(self, xy, text, *a, **kw))
+    g_id = add_gift(authed, "Kite", tag_from="Your elf")
+    assert authed.get(f"/tags/{g_id}/image.png").status_code == 200
+    assert "Your elf" in drawn
+
+
+def test_existing_database_gets_the_tag_from_column(tmp_path):
+    import sqlite3
+    from giftstash import db
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(db.SCHEMA_V1)
+    conn.executescript(db.SCHEMA_V2)
+    conn.execute("PRAGMA user_version = 2")
+    conn.close()
+    db.init_db(str(path))
+    conn = sqlite3.connect(path)
+    assert "tag_from" in [r[1] for r in conn.execute("PRAGMA table_info(gifts)")]
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 3

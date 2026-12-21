@@ -136,7 +136,8 @@
           <div class="qr">{{ t.qr }}</div>
         </div>
       </div>
-      <div class="no-print small muted tag-caption"><a href="{{ url_for('views.gift_detail', gift_id=t.gift.id) }}">{{ t.gift.title }}</a></div>
+      <div class="no-print small muted tag-caption"><a href="{{ url_for('views.gift_detail', gift_id=t.gift.id) }}">{{ t.gift.title }}</a>
+        · <a href="{{ url_for('views.gift_edit', gift_id=t.gift.id) }}#tag_from">change “From”</a></div>
       {# For printers that only print from their own phone app. Not printed. #}
       {% set img = url_for('labels.tag_image', gift_id=t.gift.id, size=size.id) %}
       <details class="no-print label-tools-box tag-caption">

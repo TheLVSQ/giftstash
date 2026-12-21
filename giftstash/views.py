@@ -20,6 +20,8 @@ from .db import (STATUS_LABELS, create_box, format_money, get_db, get_settings,
 
 bp = Blueprint("views", __name__)
 
+TAG_FROM_MAX = 40
+
 RECEIPT_TYPES = {
     "pdf": "application/pdf",
     "png": "image/png",
@@ -113,6 +115,7 @@ def _gift_from_form(form):
         "product_url": form.get("product_url", "").strip() or None,
         "notes": form.get("notes", "").strip() or None,
         "location_id": _int_or_none(form.get("location_id")),
+        "tag_from": form.get("tag_from", "").strip()[:TAG_FROM_MAX] or None,
     }
     if not data["title"]:
         errors.append("Give the gift a name.")
@@ -561,11 +564,11 @@ def export_csv():
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["season", "gift", "for", "from", "status", "size", "price", "store", "order #",
-                "purchased", "return by", "label", "location", "tracking", "url", "notes", "receipts"])
+                "purchased", "return by", "label", "location", "tracking", "url", "notes", "receipts", "tag says from"])
     for r in rows:
         w.writerow([r["season"], r["title"], r["recipient"], r["giver"], STATUS_LABELS.get(r["status"]),
                     r["size"], format_money(r["price_cents"], symbol), r["store"], r["order_number"],
                     r["purchased_on"], r["return_by"], r["box_code"], r["location"],
-                    r["tracking_number"], r["product_url"], r["notes"], r["receipt_count"]])
+                    r["tracking_number"], r["product_url"], r["notes"], r["receipt_count"], r["tag_from"]])
     return Response(buf.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition": f"attachment; filename=gifts-{season}.csv"})

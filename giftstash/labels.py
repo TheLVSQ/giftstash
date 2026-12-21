@@ -295,7 +295,7 @@ def _tag_row(gift_id, layout):
     if not gift["box_token"]:  # an old bookmark from before it had a label
         ensure_label(gift_id)
         gift = get_db().execute(GIFT_SELECT + " WHERE g.id = ?", (gift_id,)).fetchone()
-    to, frm = gift["recipient"] or "", gift["giver"] or ""
+    to, frm = gift["recipient"] or "", gift["tag_from"] or gift["giver"] or ""  # the tag's own "From" wins
     return {
         "gift": gift, "to": to, "from": frm, "url": box_url(gift["box_token"]),
         # The name shares its line with the "To" / "From" caption.

@@ -203,6 +203,11 @@ def init_db(path):
         conn.executescript(SCHEMA_V2)
         conn.execute("PRAGMA user_version = 2")
         conn.commit()
+    if version < 3:
+        # A "From" name for the gift tag only ("Your elf"); the giver still counts everywhere else.
+        conn.execute("ALTER TABLE gifts ADD COLUMN tag_from TEXT")
+        conn.execute("PRAGMA user_version = 3")
+        conn.commit()
     conn.close()
 
 

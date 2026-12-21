@@ -6,7 +6,8 @@
     <div class="muted small"><a href="{{ url_for('views.gifts') }}">← Gifts</a></div>
     <h1>{{ gift.title }}</h1>
     <div>{{ status_chip(gift.status) }} <span class="muted">for</span> <strong>{{ gift.recipient or '—' }}</strong>
-      <span class="muted">from</span> <strong>{{ gift.giver or '—' }}</strong></div>
+      <span class="muted">from</span> <strong>{{ gift.giver or '—' }}</strong>
+      {% if gift.tag_from %}<span class="muted small">· tag says “{{ gift.tag_from }}”</span>{% endif %}</div>
   </div>
   <div class="actions">
     <form method="post" action="{{ url_for('views.gift_label', gift_id=gift.id) }}" class="inline">
