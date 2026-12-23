@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Gift tags</title>
+<link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}">
 <link rel="stylesheet" href="{{ asset('style.css') }}">
 <script src="{{ asset('app.js') }}" defer></script>
 {% set u = layout.unit %}
@@ -113,6 +114,7 @@
         <input id="greeting" type="text" name="greeting" maxlength="{{ greeting_max }}" value="{{ greeting }}" placeholder="e.g. Merry Christmas"></p>
       <button type="submit" class="secondary">Update</button>
     </form>
+    {% include "_mac_print_tip.html" %}
     <div class="card small">
       <strong>Printing tips:</strong> paper size <strong>{{ layout.w }} × {{ layout.h }} {{ u }}</strong>, margins <strong>None</strong>,
       scale <strong>100%</strong>, headers and footers off. Each tag prints on its own page.

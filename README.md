@@ -64,6 +64,8 @@ Want to look around first? On an empty install, `uv run flask --app wsgi demo-da
    - set the paper size to the label size (add a custom size in the printer driver if it isn't listed),
    - margins **None**, scale **100%**, headers and footers **off**.
 
+   Chrome on a Mac prints labels that are wider than tall sideways from its own print dialog. Press **⌥⌘P** on the preview page to open the system dialog instead.
+
 Each label prints on its own page. The default size is 3 × 2 in; add your own sizes under **Settings → Label sizes** in inches or millimetres.
 
 Scanning a label opens its gift (or, for a shared label, the list of gifts on it) after you sign in.

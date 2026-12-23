@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Labels</title>
+<link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}">
 <link rel="stylesheet" href="{{ asset('style.css') }}">
 <script src="{{ asset('app.js') }}" defer></script>
 {% set u = layout.unit %}
@@ -81,6 +82,7 @@
     {% if base_is_local %}
     <div class="notice">⚠️ These QR codes point to <code>{{ base_url }}</code>. A phone can't open that. Set the <a href="{{ url_for('admin.settings') }}#general">address for QR codes</a> first.</div>
     {% endif %}
+    {% include "_mac_print_tip.html" %}
     <div class="card small">
       <strong>Printing tips:</strong> In the print dialog pick your label printer, set paper size to <strong>{{ layout.w }} × {{ layout.h }} {{ u }}</strong>
       (add it as a custom size in the printer driver if it's missing), margins <strong>None</strong>, scale <strong>100%</strong>, and turn off headers and footers.

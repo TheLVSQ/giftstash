@@ -797,3 +797,31 @@ def test_existing_database_gets_the_tag_from_column(tmp_path):
     conn = sqlite3.connect(path)
     assert "tag_from" in [r[1] for r in conn.execute("PRAGMA table_info(gifts)")]
     assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+
+
+# --- favicon and the Mac print tip ------------------------------------------
+
+def test_favicon_works_signed_out_and_on_print_pages(app, client):
+    setup_owner(app, client)
+    g_id = add_gift(client, "Kite")
+    for path in ("/", f"/tags/print?gift={g_id}", client.post(
+            f"/gifts/{g_id}/label", data={"csrf_token": tok(client)}).headers.get("Location", "/labels")):
+        assert 'rel="icon"' in client.get(path, follow_redirects=True).get_data(as_text=True)
+    client.post("/logout", data={"csrf_token": tok(client)})
+    href = re.search(r'rel="icon"[^>]*href="([^"]+)"', client.get("/login").get_data(as_text=True)).group(1)
+    r = client.get(href)
+    assert r.status_code == 200 and r.mimetype == "image/svg+xml"
+
+
+def test_mac_print_tip_only_for_wide_labels(app, authed):
+    g_id = add_gift(authed, "Kite")
+    url = print_tag(authed, g_id)
+    label = label_rows(app)[0]["id"]
+    authed.post("/labels/sizes", data={"csrf_token": tok(authed), "size_width": "50", "size_height": "80",
+                                       "size_unit": "mm"})
+    with app.app_context():
+        from giftstash.db import get_db
+        tall = get_db().execute("SELECT id FROM label_sizes WHERE width = 50 AND height = 80").fetchone()["id"]
+    for page in (url, f"/labels/print?box={label}"):
+        assert "Chrome on a Mac?" in authed.get(page).get_data(as_text=True)
+        assert "Chrome on a Mac?" not in authed.get(f"{page}&custom=1&size={tall}").get_data(as_text=True)

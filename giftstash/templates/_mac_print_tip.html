@@ -1,0 +1,6 @@
+{# Chrome's own print dialog on a Mac turns any paper that is wider than tall on its side.
+   The page can't override that or open the system dialog itself, so say how to get there. #}
+{% if layout.w > layout.h %}
+<div class="notice"><strong>Chrome on a Mac?</strong> Press <strong>⌥⌘P</strong> (Option + Command + P) instead of the Print button.
+  Chrome's own print dialog turns wide labels sideways; the system dialog doesn't.</div>
+{% endif %}
